@@ -6,13 +6,14 @@ import { Cache, idbStore, memoryStore, requestPersist } from './backend/cache';
 import { DEMO_FOLLOWS, DEMO_STORAGE_KEY, reloadDemo, type FakeBackend } from './backend/fake';
 import { createBackend, isFake } from './backend/index';
 import { BackendError, type Backend } from './backend/types';
+import { connectArchive, initArchive, renderBackup, viewLinks } from './archive-ui';
 import { fold, type Folded } from './core/fold';
 import { formatFollow, parseFollow, sourceId } from './core/share';
 import { initAliasPanel } from './alias-panel';
 import { renderNetCards } from './cards';
 import { FOLLOWS_KEY, LocalFollows, NAMES_KEY, withVocab, type Follows } from './follows';
 import {
-  BASE, FOLLOWS_PATH, VOCAB_PATH, appPath, expandFor, followTagNames, myVotes, netLinks, nextVote, progress, ratingsOf, ratingsToVotes, saveFields,
+  BASE, FOLLOWS_PATH, VOCAB_PATH, appPath, expandFor, followTagNames, myVotes, nextVote, progress, ratingsOf, ratingsToVotes, saveFields,
   sourceLabel, sourceLine, tagNames, voteTags, type NetLink,
 } from './model';
 import { NAME_MAX, OwnTrove } from './own';
@@ -67,7 +68,7 @@ function renderLinks(): void {
   document.querySelector('h1')!.innerHTML = crumbs.join(' <span class="breadcrumb-sep">/</span> ');
   document.title = tagFilter.length ? `${tagFilter.join('/')} - trove net` : 'trove net';
 
-  const all = netLinks(folded, tagFilter, { expand: expandFor(folded, follows.follows()), names: follows.names() });
+  const all = viewLinks(folded, tagFilter, { expand: expandFor(folded, follows.follows()), names: follows.names() });
   names = tagNames(all);
   const period = $<HTMLSelectElement>('time-filter-select').value;
   const matched = searchLinks(filterLinksByTime(all, period), $<HTMLInputElement>('search-input').value);
@@ -143,6 +144,7 @@ function renderFollows(): void {
     ? `Follows are kept in your Google Drive (${own.account.email || 'connected'}), on every device you connect.`
     : 'Follows are kept in this browser until you connect Drive.';
   $('demo-follows').hidden = !fake;
+  renderBackup();
   $('site-follow').hidden = fake;
   $('site-vocab').hidden = fake;
 }
@@ -303,6 +305,7 @@ async function connect(interactive: boolean): Promise<void> {
       local.moveInto(o);
       await o.flush();
     }
+    await connectArchive(owner, o);
     follows = o;
     await engine.use(o);
     importRatings(o);
@@ -415,6 +418,7 @@ async function main(): Promise<void> {
   const store = await idbStore(fake ? 'trove-net-fake' : undefined).catch(() => memoryStore());
   void requestPersist();
   engine = new SyncEngine({ backend, cache: new Cache(store) });
+  initArchive({ engine, own: () => own, render });
   engine.subscribe(e => {
     if (e.type === 'fold') {
       folded = e.folded;

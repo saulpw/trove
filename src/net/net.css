@@ -43,6 +43,16 @@ header { flex-wrap: wrap; gap: 0.5rem; }
 .link:hover .card-bottom .net-act[data-act="save"] { opacity: 1; }
 .card-bottom .add-tag-btn { display: inline-block; }
 
+#view-controls { font-size: var(--text-md); }
+#view-controls select { padding: 0.25rem; font-size: var(--text-md); }
+.link.gone .title { color: var(--color-text-muted); }
+.gone-mark {
+  font-size: var(--text-sm); color: var(--color-text); background: var(--net-warn-bg);
+  border: 1px solid var(--net-warn-border); border-radius: 3px; padding: 0 0.35rem; white-space: nowrap;
+}
+#backup { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; }
+#backup-now { font-size: var(--text-sm) !important; padding: 0.15rem 0.5rem !important; }
+
 #follows-view { max-width: var(--main-max-width); }
 #follows-view label { display: block; font-weight: 600; margin-bottom: 0.3rem; }
 .follow-row { display: flex; gap: 0.5rem; }

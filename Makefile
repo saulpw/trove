@@ -43,8 +43,10 @@ tags: pull-links
 	mkdir -p ${BUILDDIR}
 	python3 scripts/generate_tags.py > ${BUILDDIR}/tags.jsonl
 
+VOCAB_SRC ?= TAGS.md
+VOCAB_OUT ?= ${BUILDDIR}/net/vocab/trove.jsonl.gz
 vocab:
-	npx esbuild scripts/build_vocab.ts --bundle --platform=node --format=cjs --log-level=warning | node - TAGS.md ${BUILDDIR}/net/vocab/trove.jsonl.gz $$(git log -1 --format=%ct000 -- TAGS.md 2>/dev/null)
+	npx esbuild scripts/build_vocab.ts --bundle --platform=node --format=cjs --log-level=warning | node - ${VOCAB_SRC} ${VOCAB_OUT} $$(git log -1 --format=%ct000 -- ${VOCAB_SRC} 2>/dev/null)
 
 # Build for Netlify deployment
 build: pull-links tags vocab

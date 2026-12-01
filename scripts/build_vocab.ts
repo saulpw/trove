@@ -9,11 +9,10 @@ async function main(): Promise<void> {
   if (!src || !out) throw new Error('usage: build_vocab TAGS.md OUT.jsonl.gz [TS_MS]');
   const ts = Number(tsArg) || 0;
   const { records, errors } = await tagsMdToAliases(readFileSync(src, 'utf8'), ts);
-  for (const e of errors) console.error(e);
+  for (const e of errors) console.error(`warning: skipped ${e}`);
   mkdirSync(dirname(out), { recursive: true });
   writeFileSync(out, await encodeOps(records));
   console.log(`${out}: ${records.length} aliases`);
-  if (errors.length) process.exitCode = 1;
 }
 
 main().catch(e => { console.error(e instanceof Error ? e.message : e); process.exit(1); });

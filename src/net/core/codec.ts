@@ -34,6 +34,17 @@ async function pipe(bytes: Bytes, t: CompressionStream | DecompressionStream, ma
   return out;
 }
 
+export const gzip = (bytes: Bytes): Promise<Bytes> => pipe(bytes, new CompressionStream('gzip'), Infinity);
+
+/** Throws `toolarge` past `max` decompressed bytes, `format` on bad gzip. */
+export async function gunzip(bytes: Bytes, max: number): Promise<Bytes> {
+  try {
+    return await pipe(bytes, new DecompressionStream('gzip'), max);
+  } catch (e) {
+    throw e instanceof CodecError ? e : new CodecError('format', 'bad gzip data');
+  }
+}
+
 export const generateKey = (): Promise<CryptoKey> =>
   crypto.subtle.generateKey({ name: 'AES-GCM', length: 256 }, true, ['encrypt', 'decrypt']);
 
@@ -50,7 +61,7 @@ export async function importKey(s: string): Promise<CryptoKey> {
 
 /** JSONL -> gzip -> AES-GCM when a key is given ("TRE1" + 12-byte IV + ciphertext). */
 export async function encodeOps(records: readonly Rec[], key?: CryptoKey): Promise<Bytes> {
-  const gz = await pipe(new TextEncoder().encode(formatOps(records)), new CompressionStream('gzip'), Infinity);
+  const gz = await gzip(new TextEncoder().encode(formatOps(records)));
   if (!key) return gz;
   const iv = crypto.getRandomValues(new Uint8Array(IV_BYTES));
   const ct = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, gz));
@@ -80,12 +91,7 @@ export async function decodeOps(bytes: Bytes, key?: CryptoKey, now = Date.now())
     throw new CodecError('format', 'not a trove ops file');
   }
 
-  let raw: Bytes;
-  try {
-    raw = await pipe(gz, new DecompressionStream('gzip'), LIMITS.fileBytes);
-  } catch (e) {
-    throw e instanceof CodecError ? e : new CodecError('format', 'bad gzip data');
-  }
+  const raw = await gunzip(gz, LIMITS.fileBytes);
   try {
     return parseOps(new TextDecoder().decode(raw), now);
   } catch (e) {

@@ -21,8 +21,8 @@ SPIKES = TROVE / '.meta/spikes'
 
 
 class QuietHandler(http.server.SimpleHTTPRequestHandler):
-    def log_message(self, format, *args):
-        pass
+    def log_message(self, format: str, *args: object) -> None:
+        del format, args
 
 
 def serve(directory: Path, port: int) -> http.server.ThreadingHTTPServer:

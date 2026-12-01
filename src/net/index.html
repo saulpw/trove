@@ -41,6 +41,7 @@
     <p id="demo-follows" class="hint" hidden></p>
     <p><button id="site-follow" type="button" hidden>Follow this site's trove</button> <button id="site-vocab" type="button" hidden>Follow this site's tag vocabulary</button></p>
     <p id="follows-where" class="hint"></p>
+    <p id="backup"><span id="backup-status" class="hint"></span> <button id="backup-now" type="button" hidden>back up now</button></p>
     <ul id="source-list"></ul>
   </section>
 
@@ -57,6 +58,12 @@
             <option value="oldest">Oldest first</option>
             <option value="alpha">Alphabetical</option>
             <option value="random">Random</option>
+          </select>
+        </div>
+        <div id="view-controls">
+          View: <select id="view-select" title="Archive adds links your follows deleted or that vanished with their source">
+            <option value="live">Live</option>
+            <option value="archive">Archive</option>
           </select>
         </div>
         <div id="time-filter-controls">
