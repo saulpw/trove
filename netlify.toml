@@ -16,6 +16,11 @@
     Access-Control-Allow-Origin = "*"
 
 [[headers]]
+  for = "/net/*"
+  [headers.values]
+    Content-Security-Policy = "default-src 'none'; script-src 'self' https://accounts.google.com/gsi/client; style-src 'self' https://accounts.google.com/gsi/style; img-src 'self' https:; connect-src 'self' https://www.googleapis.com https://oauth2.googleapis.com https://accounts.google.com/gsi/ https:; frame-src https://accounts.google.com/gsi/; form-action 'self'; base-uri 'none'; object-src 'none'; frame-ancestors 'none'"
+
+[[headers]]
   for = "/net/vocab/*"
   [headers.values]
     Access-Control-Allow-Origin = "*"
@@ -39,6 +44,16 @@
 [[redirects]]
   from = "/privacy"
   to = "/privacy.html"
+  status = 200
+
+[[redirects]]
+  from = "/net/privacy"
+  to = "/net/privacy.html"
+  status = 200
+
+[[redirects]]
+  from = "/net/terms"
+  to = "/net/terms.html"
   status = 200
 
 [[redirects]]

@@ -104,6 +104,7 @@ test('cards: no inline handlers, text escaped, votes marked, thumbnails only for
   assert.doesNotMatch(html, /\son[a-z]+="/i, "no inline event handler attributes");
   assert.doesNotMatch(html, /<script|<img src=x/);
   assert.match(html, /class="net-act vote-up on"/);
+  assert.match(html, /<img src="https:\/\/img\.example\/a\.png" alt="" loading="lazy" referrerpolicy="no-referrer">/, 'a direct follow\'s thumbnail, lazy, no referrer');
   const c = renderNetCards([{ ...links.find(l => l.url === U('c'))!, thumbnail: 'https://img.example/c.png' }], { votes: () => [0], signedIn: false });
   assert.doesNotMatch(c, /<img/, 'upvote-only link loads no image');
   assert.doesNotMatch(c, /data-act="save"/, 'signed out: no save');

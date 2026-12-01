@@ -1,15 +1,16 @@
 #!/usr/bin/env python3
 """Headless check of the networked app (/net/) on the fake backend.
 
-Serves _build with Netlify's /net/* fallback, then drives Chromium through:
+Serves _build as Netlify would (netlify.toml's headers and 200 rewrites),
+then drives Chromium through:
 signed-out follow, cold-start progress, connect, vote (root and tag page),
 save, the share panel and encryption rotation, the Google block notice, the
 bookmarklet popup add (with follows' tags in autocomplete), unfollow, a
 vocabulary follow, "treat as..." aliases, alias suggestions, source
 nicknames, and the community archive (back up now, a vanished source kept
 in the archive view).  Also checks the built TAGS.md vocabulary file.
-Fails on any CSP violation or page error.  With an output directory, saves
-desktop and phone screenshots there.
+Checks the CSP header on every /net/ page, and fails on any CSP violation or page error.  With an output
+directory, saves desktop and phone screenshots there.
 
 usage: check_net_ui.py BUILD_DIR [SCREENSHOT_DIR]
 """
@@ -19,8 +20,10 @@ import gzip
 import http.server
 import json
 import os
+import re
 import sys
 import threading
+import tomllib
 
 from playwright.sync_api import expect, sync_playwright
 
@@ -28,20 +31,48 @@ DESKTOP = {"width": 1280, "height": 900}
 PHONE = {"width": 390, "height": 844}
 
 
+NETLIFY_TOML = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "netlify.toml")
+
+
+def netlify_rules():
+    """netlify.toml's [[headers]] and 200 [[redirects]], so the test server serves what Netlify would."""
+    with open(NETLIFY_TOML, "rb") as f:
+        conf = tomllib.load(f)
+    pattern = lambda p: re.compile("^" + re.escape(p).replace(r"\*", ".*") + "$")
+    headers = [(pattern(h["for"]), h["values"]) for h in conf.get("headers", [])]
+    rewrites = [(pattern(r["from"]), r["to"]) for r in conf.get("redirects", []) if r.get("status") == 200]
+    return headers, rewrites
+
+
 def serve(root):
+    headers, rewrites = netlify_rules()
+
     class Handler(http.server.SimpleHTTPRequestHandler):
         def log_message(self, format: str, *args: object) -> None:
             del format, args
 
         def send_head(self):
             path = self.path.split("?")[0]
-            if path.startswith("/net/") and not os.path.isfile(os.path.join(root, path.lstrip("/"))):
-                self.path = "/net/add.html" if path == "/net/add" else "/net/index.html"
+            self.netlify_headers = [v for p, v in headers if p.match(path)]
+            if not os.path.isfile(os.path.join(root, path.lstrip("/"))):
+                to = next((to for p, to in rewrites if p.match(path)), None)
+                if to:
+                    self.path = to
             return super().send_head()
+
+        def end_headers(self):
+            for values in getattr(self, "netlify_headers", []):
+                for k, v in values.items():
+                    self.send_header(k, v)
+            super().end_headers()
 
     srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), functools.partial(Handler, directory=root))
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     return srv, f"http://127.0.0.1:{srv.server_address[1]}"
+
+
+def csp_of(text):
+    return {d.split()[0]: d.split()[1:] for d in (part.strip() for part in text.split(";")) if d}
 
 
 class Run:
@@ -67,8 +98,27 @@ class Run:
         return self.page.locator(f'.link[data-url="{url}"]')
 
 
+def check_csp(run):
+    print("CSP header from netlify.toml on every /net/ page; no meta CSP")
+    want = next(v for p, v in netlify_rules()[0] if p.match("/net/"))["Content-Security-Policy"]
+    for path in ["/net/", "/net/games/retro", "/net/add", "/net/privacy", "/net/terms"]:
+        res = run.page.goto(run.base + path + "?backend=fake")
+        assert res.ok, path
+        assert res.headers.get("content-security-policy") == want, path
+        assert run.page.locator('meta[http-equiv="Content-Security-Policy"]').count() == 0, path
+    csp = csp_of(want)
+    assert csp["default-src"] == ["'none'"] and csp["object-src"] == ["'none'"] and csp["base-uri"] == ["'none'"], csp
+    assert not any("'unsafe" in s for d in csp.values() for s in d), "no unsafe-inline or unsafe-eval"
+    assert "https://accounts.google.com/gsi/client" in csp["script-src"]
+    assert not any("usercontent" in s for s in csp["connect-src"])
+    expect(run.page.locator("h2")).to_contain_text("Terms of use")
+    run.page.goto(run.base + "/net/privacy?backend=fake")
+    run.shot("00-privacy")
+
+
 def check(run):
     pg = run.page
+    check_csp(run)
     pg.goto(run.base + "/net/?backend=fake")
     expect(pg.locator("#readonly-note")).to_be_visible()
     expect(pg.locator("#connect-btn")).to_be_visible()

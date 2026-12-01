@@ -62,7 +62,7 @@ build: pull-links tags vocab
 	npx esbuild src/net/bookmarklet.ts --bundle --minify --outfile=${BUILDDIR}/net/bookmarklet-code.txt
 	npx esbuild src/net/app.ts --bundle --loader:.txt=text --outfile=${BUILDDIR}/net/app.js
 	npx esbuild src/net/add.ts --bundle --outfile=${BUILDDIR}/net/add.js
-	cp src/net/probe.html src/net/index.html src/net/add.html src/net/net.css ${BUILDDIR}/net/
+	cp src/net/probe.html src/net/index.html src/net/add.html src/net/privacy.html src/net/terms.html src/net/net.css ${BUILDDIR}/net/
 
 # Write the dtrove Drive probe fixture: make probe-fixture PROBE_FIXTURE=~/git/trove/.meta/tmp/dtrove-probe-fixture
 PROBE_FIXTURE ?= ${BUILDDIR}/probe-fixture
