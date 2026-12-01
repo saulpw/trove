@@ -87,6 +87,8 @@ const status = (sources: Partial<SourceStatus>[]): SyncStatus => ({
 test('cold-start progress and relative times', () => {
   assert.equal(progress(status([{ files: 2, have: 2 }])), null);
   assert.deepEqual(progress(status([{ files: 3, have: 1 }, { listedAt: 0 }])), { have: 1, files: 3, label: '1 of 3 files, 1 source not listed yet' });
+  const cold = Array.from({ length: 300 }, () => ({ target: { kind: 'drive', folderId: 'f' } as const, files: 1, have: 0 }));
+  assert.equal(progress(status(cold))!.label, "0 of 300 files, about 30 min to go at Google's download limit");
   const now = 10 * 86_400_000;
   assert.equal(ago(0, now), 'never');
   assert.equal(ago(now - 5_000, now), 'just now');

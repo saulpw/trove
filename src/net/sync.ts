@@ -116,7 +116,8 @@ interface Src {
   gone: Set<string>;
 }
 
-interface Job { src: Src; meta: FileMeta; notBefore: number; tries: number; active: boolean }
+/** `blocked`: waiting out a Google block; any download that lands releases it at once. */
+interface Job { src: Src; meta: FileMeta; notBefore: number; tries: number; active: boolean; blocked?: boolean }
 
 export interface SyncDeps {
   backend: Backend;
@@ -150,6 +151,7 @@ export class SyncEngine {
   private srcs = new Map<string, Src>();
   private jobs = new Map<string, Job>();
   private downloading = 0;
+  /** latest wait Google's block gave; the notice stays up until a download lands */
   private blockedUntil = 0;
   private listeners = new Set<(e: SyncEvent) => void>();
   private current: Folded = fold([]);
@@ -320,12 +322,12 @@ export class SyncEngine {
         vanished: isVanished(s.state),
       };
     });
-    const blocked = this.blockedUntil > this.clock.now();
+    const blocked = [...this.jobs.values()].some(j => j.blocked);
     return {
       sources,
       queued: [...queuedBy.values()].reduce((a, b) => a + b, 0),
       downloading: this.downloading,
-      blockedUntil: blocked ? this.blockedUntil : 0,
+      blockedUntil: blocked ? Math.max(this.blockedUntil, this.clock.now()) : 0,
       notice: blocked ? BLOCKED_NOTICE : null,
     };
   }
@@ -461,7 +463,10 @@ export class SyncEngine {
       const now = this.clock.now();
       if (be.code === 'blocked' || be.code === 'throttled') {
         job.notBefore = now + (be.retryAfterMs ?? this.policy.retryMs);
-        if (be.code === 'blocked') this.blockedUntil = Math.max(this.blockedUntil, job.notBefore);
+        if (be.code === 'blocked') {
+          job.blocked = true;
+          this.blockedUntil = job.notBefore;
+        }
         return;
       }
       if (be.code === 'notfound' && !s.gone.has(meta.id)) {
@@ -476,11 +481,27 @@ export class SyncEngine {
       return;
     }
     if (!current()) return;
+    this.resume();
     await this.cache.putFile(s.state.id, meta, bytes, this.clock.now());
     await this.decode(s, meta.id, bytes);
     this.jobs.delete(meta.id);
     this.foldDirty = true;
     if (this.live(s)) await this.pruneIfComplete(s);
+  }
+
+  /** Downloads waiting out a block try again now: one landed here, or another tab saw the block end. */
+  resume(): void {
+    let any = false;
+    for (const j of this.jobs.values()) {
+      if (!j.blocked) continue;
+      j.blocked = false;
+      j.notBefore = 0;
+      any = true;
+    }
+    if (!any) return;
+    this.blockedUntil = 0;
+    this.changed();
+    this.wake();
   }
 
   private wake(): void {

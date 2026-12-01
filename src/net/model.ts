@@ -1,5 +1,6 @@
 import { matchesTagFilters } from '../filter';
 import type { Link } from '../links';
+import { RATE } from './backend/rate';
 import { aliasResolver, noExpand, type Expand } from './core/aliases';
 import type { Folded } from './core/fold';
 import { LIMITS, normUrl, splitTags, type SaveRec, type Vote } from './core/records';
@@ -175,11 +176,18 @@ export function sourceLine(s: SourceStatus, now: number): string {
 export function progress(st: SyncStatus): { have: number; files: number; label: string } | null {
   let have = 0;
   let files = 0;
-  for (const s of st.sources) { have += s.have; files += s.files; }
+  let driveLeft = 0;
+  for (const s of st.sources) {
+    have += s.have;
+    files += s.files;
+    if (s.target.kind === 'drive') driveLeft += s.files - s.have;
+  }
   const listing = st.sources.filter(s => !s.listedAt).length;
   if (have >= files && !listing) return null;
   const parts = [`${have} of ${files} files`];
   if (listing) parts.push(`${listing} source${listing === 1 ? '' : 's'} not listed yet`);
+  const windows = Math.ceil(driveLeft / RATE.keyPerWindow) - 1;
+  if (windows > 0) parts.push(`about ${Math.round(windows * RATE.windowMs / 60_000)} min to go at Google's download limit`);
   return { have, files, label: parts.join(', ') };
 }
 

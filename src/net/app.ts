@@ -5,6 +5,7 @@ import { handleAddTagClick, initSidebarTagMenu, initTagMenu, renderTagSidebar, s
 import { Cache, idbStore, memoryStore, requestPersist } from './backend/cache';
 import { DEMO_FOLLOWS, DEMO_STORAGE_KEY, reloadDemo, type FakeBackend } from './backend/fake';
 import { createBackend, isFake } from './backend/index';
+import { BUDGET_KEY } from './backend/rate';
 import { BackendError, type Backend } from './backend/types';
 import { connectArchive, initArchive, renderBackup, viewLinks } from './archive-ui';
 import { fold, type Folded } from './core/fold';
@@ -434,6 +435,7 @@ async function main(): Promise<void> {
   await engine.use(local);
   await engine.start();
   initChannel();
+  window.addEventListener('storage', e => { if (e.key === BUDGET_KEY) engine.resume(); });
   if (fake || google.user) await connect(false);
   render();
   (window as unknown as { troveNet: unknown }).troveNet = fake ? { backend, engine, own: () => own } : undefined;

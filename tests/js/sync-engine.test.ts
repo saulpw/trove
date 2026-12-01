@@ -102,6 +102,26 @@ test('a Google block defers downloads, emits the notice, and they resume when it
   assert.equal(engine.status().notice, null);
 });
 
+test('the block notice stays through failed probes; the first download that lands releases every waiting one', async () => {
+  const { clock, b, engine, urls, put } = setup({ downloads: 1 });
+  const a = await put('folder-a', 'ops-d-1.jsonl.gz', [link('a', 'x', t0)], t0);
+  const bf = await put('folder-b', 'ops-d-1.jsonl.gz', [link('b', 'x', t0)], t0 - DAY);
+  const blocked = (ms: number) => new BackendError('blocked', 'block', { retryAfterMs: ms });
+  b.failNext('read', blocked(30 * 60_000), { match: a.id });
+  b.failNext('read', blocked(10 * 60_000), { match: a.id });
+  b.failNext('read', blocked(60 * 60_000), { match: bf.id });
+  await engine.start();
+  await engine.follow(drive('folder-a'));
+  await engine.follow(drive('folder-b'));
+  await clock.advance(1000);
+  await clock.advance(30 * 60_000);
+  assert.equal(engine.status().notice, BLOCKED_NOTICE, 'a probe failed: still blocked');
+  assert.deepEqual(urls(), []);
+  await clock.advance(10 * 60_000);
+  assert.deepEqual(urls(), [U('a'), U('b')], 'b went as soon as a landed, not after its hour');
+  assert.equal(engine.status().notice, null);
+});
+
 test('throttled reads wait for the budget without counting as failures', async () => {
   const { clock, b, engine, urls, put } = setup();
   const f = await put('folder-a', 'ops-d-1.jsonl.gz', [link('a', 'x', t0)]);

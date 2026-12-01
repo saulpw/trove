@@ -21,13 +21,13 @@ export const newDrive = () => ({
   files: new Map<string, Uint8Array>(),
   perms: [] as { id: string; type: string; role: string }[],
   keyReads: [] as string[],
-  ucReads: [] as string[],
   requests: [] as { method: string; url: URL; auth: string }[],
   /** key `alt=media` answers Google's block page */
   sorry: false,
   /** the block page as a browser sees it: no CORS header, so fetch throws */
   sorryNoCors: false,
-  uc: 'ok' as 'ok' | 'cors' | 'html' | 'mismatch',
+  /** every request throws, as fetch does offline */
+  offline: false,
   /** a permission-create refusal reason, as a Workspace policy or a rate limit gives */
   policy: '',
   /** tokens that answer 401 once */
@@ -82,20 +82,12 @@ export function fakeDriveFetch(d: FakeDrive): typeof fetch {
     const headers = new Headers(init.headers);
     const bearer = (headers.get('authorization') ?? '').replace(/^Bearer /, '');
     d.requests.push({ method, url, auth: bearer });
+    if (d.offline) return corsFailure();
     if (bearer && d.expire.delete(bearer)) return json({ error: { code: 401, errors: [{ reason: 'authError' }] } }, 401);
     const auth = bearer.replace(/^ya29\./, '');
     const key = url.searchParams.get('key');
     if (key !== null && key !== KEY) return json({ error: { code: 400, errors: [{ reason: 'badRequest' }] } }, 400);
     const p = url.pathname;
-
-    if (url.host === 'drive.usercontent.google.com') {
-      const f = d.meta.get(url.searchParams.get('id') ?? '');
-      if (!f || f.trashed || !shared(f) || d.uc === 'cors') return corsFailure();
-      d.ucReads.push(f.id);
-      if (d.uc === 'html') return new Response('<html>Virus scan warning</html>', { headers: { 'content-type': 'text/html' } });
-      const bytes = d.uc === 'mismatch' ? new Uint8Array([1, 2, 3]) : d.files.get(f.id)!;
-      return new Response(bytes, { headers: { 'content-type': 'application/octet-stream' } });
-    }
 
     if (p === '/drive/v3/files' && method === 'GET') {
       const q = url.searchParams.get('q') ?? '';

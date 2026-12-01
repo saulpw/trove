@@ -4,6 +4,7 @@ import { demoBackend } from './fake';
 import { fetchAppConfig, GisTokens, type AppConfig, type GisDeps } from './google';
 import { PlainUrlBackend } from './plainurl';
 import type { Backend, Bytes, FileMeta, Owner } from './types';
+import { storage } from '../session';
 
 /** Drive folders through Drive, plain URLs through fetch; the owner is Drive's. */
 export class RoutedBackend implements Backend {
@@ -29,5 +30,5 @@ export async function createBackend(search: string, gis: Omit<GisDeps, 'clientId
   let cfg: Promise<AppConfig> | null = null;
   const config = () => (cfg ??= fetchAppConfig().catch(e => { cfg = null; throw e; }));
   const tokens = new GisTokens({ ...gis, clientId: async () => (await config()).googleClientId });
-  return new RoutedBackend(new DriveBackend({ config, tokens }), new PlainUrlBackend(), tokens);
+  return new RoutedBackend(new DriveBackend({ config, tokens, budgetStore: storage() ?? undefined }), new PlainUrlBackend(), tokens);
 }

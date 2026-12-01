@@ -1,6 +1,6 @@
 import type { FollowTarget } from '../core/share';
 import type { AppConfig, TokenSource } from './google';
-import { KeyBudget, limiter, RATE, type BudgetState, type RateConfig } from './rate';
+import { KeyBudget, RATE, type BudgetState, type BudgetStore, type RateConfig } from './rate';
 import {
   BackendError, fileKind, sha256Hex, stamp,
   type Account, type Backend, type Bytes, type FileMeta, type Held, type Owner,
@@ -8,7 +8,6 @@ import {
 
 const FILES = 'https://www.googleapis.com/drive/v3/files';
 const UPLOAD = 'https://www.googleapis.com/upload/drive/v3/files';
-const USERCONTENT = 'https://drive.usercontent.google.com/download';
 const FOLDER_MIME = 'application/vnd.google-apps.folder';
 const BYTES_MIME = 'application/octet-stream';
 const FILE_FIELDS = 'id,name,size,sha256Checksum,modifiedTime';
@@ -57,13 +56,13 @@ async function send(fetchFn: typeof fetch, url: string, init: RequestInit, what:
 
 const bytesOf = async (res: Response): Promise<Bytes> => new Uint8Array(await res.arrayBuffer());
 
-export type UsercontentState = 'unknown' | 'ok' | 'off';
-
 export interface DriveDeps {
   config: () => Promise<AppConfig>;
   /** the owner's token client; without it the backend only reads */
   tokens?: TokenSource;
   rate?: RateConfig;
+  /** where the key budget lives; localStorage shares it across tabs */
+  budgetStore?: BudgetStore;
   fetch?: typeof fetch;
   now?: () => number;
 }
@@ -73,12 +72,6 @@ export class DriveBackend implements Backend {
   readonly owner: DriveOwner | null;
   readonly rate: RateConfig;
   readonly budget: KeyBudget;
-  uc: UsercontentState = 'unknown';
-  private ucFailures = 0;
-  private ucOffAt = 0;
-  private keyReadOk = false;
-  private ucCheck: Promise<void> | null = null;
-  private ucRun: ReturnType<typeof limiter>;
   private cfg: Promise<AppConfig> | null = null;
   readonly fetch: typeof fetch;
   readonly now: () => number;
@@ -87,8 +80,7 @@ export class DriveBackend implements Backend {
     this.rate = deps.rate ?? RATE;
     this.fetch = deps.fetch ?? ((...a) => fetch(...a));
     this.now = deps.now ?? Date.now;
-    this.budget = new KeyBudget(this.rate, this.now);
-    this.ucRun = limiter(() => this.rate.ucConcurrency);
+    this.budget = new KeyBudget(this.rate, this.now, deps.budgetStore);
     this.owner = deps.tokens ? new DriveOwner(this, deps.tokens) : null;
   }
 
@@ -103,7 +95,7 @@ export class DriveBackend implements Backend {
     return driveKey;
   }
 
-  budgetState(): BudgetState & { uc: UsercontentState } { return { ...this.budget.state(), uc: this.uc }; }
+  budgetState(): BudgetState { return this.budget.state(); }
 
   async listSource(src: FollowTarget): Promise<FileMeta[]> {
     if (src.kind !== 'drive') throw new BackendError('http', `not a Drive source: ${src.kind}`);
@@ -123,85 +115,44 @@ export class DriveBackend implements Backend {
     return files.map(toMeta).filter(f => f.kind !== 'other');
   }
 
-  /** usercontent first while it holds up, else a counted key read. */
+  private latch(what: string): BackendError {
+    this.budget.block(this.rate.blockBackoffMs);
+    return new BackendError('blocked', `${what}: Google is rate-limiting downloads from this network`, { retryAfterMs: this.budget.blockedFor() });
+  }
+
+  /** A metadata call by key, which Google's download block spares: true when it answers. */
+  private async answers(id: string, key: string): Promise<boolean> {
+    try {
+      return (await this.fetch(`${FILES}/${encodeURIComponent(id)}?fields=id&key=${encodeURIComponent(key)}`, { credentials: 'omit' })).ok;
+    } catch {
+      return false;
+    }
+  }
+
+  /** A counted key read, verified against the listing's sha256Checksum. */
   async readFile(src: FollowTarget, file: FileMeta): Promise<Bytes> {
     if (src.kind !== 'drive') throw new BackendError('http', `not a Drive source: ${src.kind}`);
-    if (this.rate.ucEnabled) {
-      const bytes = await this.viaUsercontent(file);
-      if (bytes) return bytes;
-    }
-    return this.viaKey(file);
-  }
-
-  private ucOff(): void {
-    this.uc = 'off';
-    this.ucOffAt = this.now();
-  }
-
-  /** The first usercontent read, and the first after ucRetryMs off, is the feature check; others wait for it. */
-  private async viaUsercontent(file: FileMeta): Promise<Bytes | null> {
-    while (this.uc === 'unknown' && this.ucCheck) await this.ucCheck;
-    if (this.uc === 'off' && this.now() - this.ucOffAt >= this.rate.ucRetryMs) {
-      this.uc = 'unknown';
-      this.ucFailures = 0;
-    }
-    if (this.uc === 'off') return null;
-    const checking = this.uc === 'unknown';
-    let settle = () => {};
-    if (checking) this.ucCheck = new Promise(r => { settle = r; });
-    try {
-      const bytes = await this.ucRun(() => this.usercontent(file));
-      if (checking && bytes) this.uc = 'ok';
-      else if (checking) this.ucOff();
-      else if (bytes) this.ucFailures = 0;
-      else if (++this.ucFailures >= this.rate.ucMaxFailures) this.ucOff();
-      return bytes;
-    } finally {
-      if (checking) { this.ucCheck = null; settle(); }
-    }
-  }
-
-  /** null on anything but intact bytes: its failures carry no CORS, so the key path names them. */
-  private async usercontent(file: FileMeta): Promise<Bytes | null> {
-    const url = `${USERCONTENT}?${new URLSearchParams({ id: file.id, export: 'download' })}`;
-    try {
-      const res = await this.fetch(url, { credentials: 'omit' });
-      if (!res.ok || isHtml(res)) return null;
-      const bytes = await bytesOf(res);
-      return !file.sha256 || file.sha256 === await sha256Hex(bytes) ? bytes : null;
-    } catch {
-      return null;
-    }
-  }
-
-  private latch(e: BackendError): BackendError {
-    this.budget.block(e.retryAfterMs!);
-    return e;
-  }
-
-  private async viaKey(file: FileMeta): Promise<Bytes> {
     const key = await this.key();
-    const blocked = this.budget.blockedFor();
-    if (blocked) throw new BackendError('blocked', 'Google is rate-limiting downloads from this network', { retryAfterMs: blocked });
-    const wait = this.budget.take();
-    if (wait) throw new BackendError('throttled', 'download budget spent for now', { retryAfterMs: wait });
-    const url = `${FILES}/${encodeURIComponent(file.id)}?alt=media&key=${encodeURIComponent(key)}`;
+    const refused = this.budget.take();
+    if (refused) {
+      const msg = refused.code === 'blocked' ? 'Google is rate-limiting downloads from this network' : 'download budget spent for now';
+      throw new BackendError(refused.code, msg, { retryAfterMs: refused.waitMs });
+    }
     let res: Response;
     try {
-      res = await send(this.fetch, url, { credentials: 'omit' }, file.name);
-    } catch (e) {
-      // sorry-page: it has no CORS header, so a browser reports it as a network error
-      if (!this.keyReadOk) throw e;
-      throw this.latch(new BackendError('blocked', `${file.name}: no response after key reads worked, taken as Google's block page`,
-        { retryAfterMs: this.rate.blockBackoffMs }));
+      res = await this.fetch(`${FILES}/${encodeURIComponent(file.id)}?alt=media&key=${encodeURIComponent(key)}`, { credentials: 'omit' });
+    } catch {
+      // block-page: it carries no CORS header, so only a metadata call tells it from offline
+      if (await this.answers(file.id, key)) throw this.latch(file.name);
+      throw new BackendError('network', `${file.name}: no response (offline?)`);
     }
     if (!res.ok) {
       const e = await errorOf(res, file.name, this.rate.blockBackoffMs);
-      throw e.code === 'blocked' ? this.latch(e) : e;
+      throw e.code === 'blocked' ? this.latch(file.name) : e;
     }
-    this.keyReadOk = true;
+    this.budget.ok();
     const bytes = await bytesOf(res);
-    if (file.sha256 && file.sha256 !== await sha256Hex(bytes)) throw new BackendError('checksum', `${file.name}: bytes differ from Drive's checksum`);
+    if (!file.sha256 || file.sha256 !== await sha256Hex(bytes)) throw new BackendError('checksum', `${file.name}: bytes differ from Drive's checksum`);
     return bytes;
   }
 }
