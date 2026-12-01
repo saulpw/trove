@@ -57,7 +57,6 @@ function needOwn(what: string): OwnTrove | null {
   return own;
 }
 
-
 function renderLinks(): void {
   const tagFilter = filters();
   const tags = voteTags(tagFilter);
@@ -119,7 +118,6 @@ function onLinksClick(e: Event): void {
   }
 }
 
-
 function renderFollows(): void {
   document.querySelector('h1')!.innerHTML = `<a href="${esc(href(''))}" data-nav="">trove</a> <span class="breadcrumb-sep">/</span> follows`;
   document.title = 'follows - trove net';
@@ -165,7 +163,6 @@ function onFollowsClick(e: Event): void {
   e.preventDefault();
 }
 
-
 function renderBanner(): void {
   const msgs: string[] = [];
   if (status.notice) {
@@ -202,7 +199,6 @@ function render(): void {
   renderHeader();
   renderBanner();
 }
-
 
 function renderShare(): void {
   const o = own;
@@ -247,7 +243,6 @@ function initShare(): void {
   });
   $('share-rotate-go').addEventListener('click', () => { void rotate(); });
 }
-
 
 function importRatings(o: OwnTrove): void {
   try {
