@@ -177,3 +177,68 @@ test('a stale device notices a rotation before a flush, at most every ten minute
   await phone.flush();
   assert.equal(acct.b.calls.slice(calls).filter(c => c.op === 'private' && c.target === 'list').length, 1);
 });
+
+/** A laptop holding one link rotates while `fail` breaks: the republish, the pin write, the pin write after it lands, or the republish and every read after it. */
+async function brokenRotation(fail: 'republish' | 'pin' | 'pin-landed' | 'offline') {
+  const acct = account();
+  const owner = acct.owner.device();
+  const laptop = await OwnTrove.open(owner, true, { storage: memKV(), now: acct.now, debounceMs: 60_000 });
+  laptop.addLink({ url: 'https://a.example/', tags: 'x' });
+  await laptop.flush();
+  const phone = await device(acct);
+  const old = laptop.target;
+  let made = '';
+  const newPublished = owner.newPublished.bind(owner);
+  owner.newPublished = async () => {
+    const a = await newPublished();
+    made = a.folderId;
+    if (fail === 'offline') acct.b.failNext('private', new BackendError('network'), { match: 'list' });
+    return a;
+  };
+  if (fail === 'republish' || fail === 'offline') acct.b.failNext('write', new BackendError('network'), { match: laptop.device });
+  else {
+    const writePrivate = owner.writePrivate.bind(owner);
+    owner.writePrivate = async (...args) => {
+      owner.writePrivate = writePrivate;
+      if (fail === 'pin-landed') await writePrivate(...args);
+      throw new BackendError('network');
+    };
+  }
+  const result = await laptop.rotate(true).catch((e: unknown) => e);
+  return { acct, laptop, phone, old, made, result };
+}
+
+for (const fail of ['republish', 'pin'] as const) {
+  test(`a rotation whose ${fail} fails leaves every device on the old folder and trashes the unpinned one`, async () => {
+    const { acct, laptop, phone, old, made, result } = await brokenRotation(fail);
+    assert.ok(result instanceof BackendError && result.code === 'network');
+    assert.deepEqual(laptop.target, old);
+    assert.equal(laptop.pending(), 0, 'nothing the old folder holds is queued again');
+    await assert.rejects(acct.b.listSource({ kind: 'drive', folderId: made }), /no folder/);
+    laptop.addLink({ url: 'https://b.example/', tags: 'y' });
+    await laptop.flush();
+    await phone.refresh();
+    assert.deepEqual(phone.target, old);
+    assert.deepEqual(urls(phone.records()), ['https://a.example/', 'https://b.example/']);
+    assert.deepEqual((await device(acct)).target, old);
+  });
+}
+
+test('a pin write that lands but reports failure still completes the rotation on every device', async () => {
+  const { acct, laptop, phone, made, result } = await brokenRotation('pin-landed');
+  assert.deepEqual(result, laptop.target);
+  assert.ok(laptop.encrypted && laptop.target.kind === 'drive' && laptop.target.folderId === made);
+  await phone.refresh();
+  assert.deepEqual(phone.target, laptop.target);
+  assert.deepEqual(urls((await followerView(acct.b, laptop.target)).values()), ['https://a.example/']);
+});
+
+test('a device that cannot settle after a failed rotation settles before its next write', async () => {
+  const { laptop, phone, old, result } = await brokenRotation('offline');
+  assert.ok(result instanceof BackendError && result.code === 'network');
+  laptop.addLink({ url: 'https://b.example/', tags: 'y' });
+  await laptop.flush();
+  assert.deepEqual(laptop.target, old);
+  await phone.refresh();
+  assert.deepEqual(urls(phone.records()), ['https://a.example/', 'https://b.example/']);
+});

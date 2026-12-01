@@ -203,6 +203,12 @@ class OpLog<R extends Stamped> {
     }
   }
 
+  /** A record whose write failed; if the write landed anyway, the next load restores it. */
+  discard(id: string): void {
+    this.recs.delete(id);
+    this.pending = this.pending.filter(r => r.id !== id);
+  }
+
   async flush(): Promise<void> {
     if (!this.pending.length) return;
     const batch = this.pending.splice(0);
@@ -257,6 +263,7 @@ export class OwnTrove {
   private timer: ReturnType<typeof setTimeout> | null = null;
   private chain: Promise<unknown> = Promise.resolve();
   private checkedAt = 0;
+  private readonly home: string;
   private retired = new Set<string>();
   private readonly now: () => number;
   private readonly limits: { files: number; bytes: number };
@@ -280,6 +287,7 @@ export class OwnTrove {
     this.now = opts.now ?? Date.now;
     this.limits = opts.compactAt ?? COMPACT_AT;
     this.device = deviceId(opts.storage === undefined ? browserStorage() : opts.storage);
+    this.home = account.folderId;
     this.pub = this.publishedLog();
     this.priv = new OpLog<PrivRec>({
       list: () => owner.listPrivate(),
@@ -328,24 +336,23 @@ export class OwnTrove {
     return pin;
   }
 
-  /** Re-read private state and follow the pin; the replaced folder is trashed only once the pin is old.  -> private state changed */
+  /** Re-read private state and follow the pin, or with none the folder `connect` picks; the replaced folder is trashed only once the pin is old.  -> private state changed */
   private async checkRotation(): Promise<boolean> {
-    this.checkedAt = this.now();
     const before = { recs: this.priv.recs.size, folder: this.account.folderId };
     await this.priv.load();
     const pin = this.pin();
     const p = pin?.value as { folderId?: unknown; key?: unknown; retired?: unknown } | undefined;
-    if (pin && typeof p?.folderId === 'string') {
-      const key = typeof p.key === 'string' ? p.key : '';
-      if (p.folderId !== this.account.folderId) {
-        const account = await this.owner.connect(false, p.folderId);
-        await this.useKey(account.folderId === p.folderId ? key : '');
-        await this.moveTo(account);
-      } else {
-        await this.useKey(key);
-      }
-      if (typeof p.retired === 'string' && this.now() - pin.ts >= RETIRE_AFTER_MS) await this.retire(p.retired);
+    const folderId = typeof p?.folderId === 'string' ? p.folderId : this.home;
+    const key = folderId === p?.folderId && typeof p.key === 'string' ? p.key : '';
+    if (folderId !== this.account.folderId) {
+      const account = await this.owner.connect(false, folderId);
+      await this.useKey(account.folderId === folderId ? key : '');
+      await this.moveTo(account);
+    } else {
+      await this.useKey(key);
     }
+    this.checkedAt = this.now();
+    if (pin && typeof p?.retired === 'string' && this.now() - pin.ts >= RETIRE_AFTER_MS) await this.retire(p.retired);
     return this.priv.recs.size !== before.recs || this.account.folderId !== before.folder;
   }
 
@@ -364,10 +371,11 @@ export class OwnTrove {
     this.pub = this.publishedLog();
     if (!carried.length) return;
     await this.pub.load();
-    const skip = new Set([...this.pub.recs.keys(), ...pending.map(r => r.id)]);
+    const unwritten = pending.filter(r => !this.pub.recs.has(r.id));
+    const skip = new Set([...this.pub.recs.keys(), ...unwritten.map(r => r.id)]);
     const lacking = compactRecords([...this.pub.recs.values(), ...carried]).filter(r => !skip.has(r.id));
     for (const r of carried) this.pub.recs.set(r.id, r);
-    this.pub.pending = [...pending, ...lacking, ...this.pub.pending];
+    this.pub.pending = [...unwritten, ...lacking, ...this.pub.pending];
   }
 
   private async useKey(key: string): Promise<void> {
@@ -483,7 +491,8 @@ export class OwnTrove {
     });
   }
 
-  /** Revocation: republish everything to a fresh folder with a new key or none and pin it; the old folder goes RETIRE_AFTER_MS later. */
+  /** Revocation: republish everything to a fresh folder with a new key or none and pin it; the old folder goes RETIRE_AFTER_MS later.
+   *  A failure before the pin lands returns this device to the folder Drive's pin names and trashes the unpinned one. */
   async rotate(encrypt: boolean): Promise<FollowTarget> {
     await this.flush();
     return this.serial(async () => {
@@ -491,12 +500,24 @@ export class OwnTrove {
       const key = encrypt ? await exportKey(await generateKey()) : '';
       const old = this.account.folderId;
       const account = await this.owner.newPublished();
-      await this.useKey(key);
-      await this.moveTo(account);
-      this.notify();
-      await this.pub.flush();
-      this.priv.add({ type: 'setting', id: newOpId(), ts: this.now(), name: PUBLISHED, value: { folderId: this.account.folderId, key, retired: old } });
-      await this.priv.flush();
+      const pinId = newOpId();
+      try {
+        await this.useKey(key);
+        await this.moveTo(account);
+        this.notify();
+        await this.pub.flush();
+        this.priv.add({ type: 'setting', id: pinId, ts: this.now(), name: PUBLISHED, value: { folderId: account.folderId, key, retired: old } });
+        await this.priv.flush();
+      } catch (e) {
+        this.priv.discard(pinId);
+        this.checkedAt = 0;
+        const settled = await this.checkRotation().then(() => true, () => false);
+        this.notify();
+        if (!settled) throw e;
+        if (this.account.folderId === account.folderId) return this.target;
+        await this.owner.trash(account.folderId).catch(() => {});
+        throw e;
+      }
       return this.target;
     });
   }
