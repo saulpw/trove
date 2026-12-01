@@ -168,6 +168,15 @@ serves both IDs at `/.netlify/functions/config`, so the bundle carries neither.
 Both are public by design (they reach every browser); the referrer and API
 restrictions are what protect the key.
 
+`make test-real-drive` runs the Drive code against real Google Drive in
+headless Chromium (opt-in, not part of `make test`).  It needs the API key in
+`~/git/trove/.meta/secrets/dtrove-drive-key` (referrer `http://localhost:8888/*`)
+and two test accounts' refresh tokens from grayroom's Cloud project:
+`~/git/grayroom/.meta/secrets/google-test-{client,test1,saul}.json`.  Without
+`drive.appdata` in those tokens' scope, private state goes to an unshared
+`trove/private-test` folder instead of appDataFolder.  The run deletes
+everything it created and makes about 7 anonymous downloads.
+
 ### Auto-tagging
 
 `make autotag COUNT=n` tags the least-tagged links (newest first) by fetching each

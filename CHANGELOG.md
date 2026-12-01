@@ -2,6 +2,10 @@
 
 ## 2026-12-01
 
+- `make test-real-drive`: an opt-in end-to-end test of the networked app's Drive code against real Google Drive with two test accounts, in headless Chromium under the `/net/` CSP.  Only the Google sign-in popup is replaced (tokens are minted from stored refresh tokens and still checked by tokeninfo).  It publishes, votes, compacts, rotates to an encrypted folder and retires the old one; recovers on a second device; follows by key, checks sha256, sees the retired folder vanish, and backs up and restores the community archive.  It found no bugs in the app.  `DriveBackend` takes a `privateFolder` stand-in for appDataFolder, since the test accounts lack the `drive.appdata` scope.
+
+---
+
 - Privacy page: says that links restored from your backup sit unencrypted in the browser cache (encrypted troves' included), and what sign-out clears.
 
 - A follow can no longer retitle (or re-describe, or re-thumbnail) a link it doesn't hold.  Titles come from your own records first, then from the troves holding the link (the earliest first), then from their metadata; another follow's vote title shows only for a link nobody holds.  Your votes and saves copy a title only when it came from you or a holder.

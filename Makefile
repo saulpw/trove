@@ -1,6 +1,6 @@
 BUILDDIR := _build
 
-.PHONY: setup setup-worktrees serve add build typecheck test test-js test-csp test-net-ui dedup compact compact-fast extract-inbox import process-issues process-local fill-titles add-user remove-user list-users web-extract web-import pull-links push-links tags create-build-hook normalize-tags autotag rewrite-amazon probe-fixture probe-run vocab
+.PHONY: setup setup-worktrees serve add build typecheck test test-js test-csp test-net-ui test-real-drive dedup compact compact-fast extract-inbox import process-issues process-local fill-titles add-user remove-user list-users web-extract web-import pull-links push-links tags create-build-hook normalize-tags autotag rewrite-amazon probe-fixture probe-run vocab
 
 COUNT ?= 1
 
@@ -98,6 +98,11 @@ test-csp:
 
 test-net-ui: build
 	${PLAYWRIGHT_PY} tests/check_net_ui.py ${BUILDDIR} ${SHOTS}
+
+test-real-drive: build
+	npx esbuild tests/real/realdrive.ts --bundle --outfile=${BUILDDIR}/net/realdrive.js
+	cp tests/real/realdrive.html ${BUILDDIR}/net/
+	${PLAYWRIGHT_PY} tests/check_real_drive.py ${BUILDDIR}
 
 # Deduplicate trove-log.jsonl (standalone)
 dedup:

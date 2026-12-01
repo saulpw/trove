@@ -19,7 +19,7 @@ function tokens(login = 'sam'): TokenSource & { drops: number } {
   return { user: { sub: `sub-${login}`, email: `${login}@example.com` }, drops: 0, async token() { return `ya29.${login}`; }, drop() { this.drops++; } };
 }
 
-function setup(opts: { rate?: Partial<RateConfig>; owner?: boolean } = {}) {
+function setup(opts: { rate?: Partial<RateConfig>; owner?: boolean; privateFolder?: string } = {}) {
   const d = newDrive();
   const clock = { t: Date.UTC(2026, 11, 1) };
   const rate = { ...RATE, ...opts.rate };
@@ -27,6 +27,7 @@ function setup(opts: { rate?: Partial<RateConfig>; owner?: boolean } = {}) {
   const drive = new DriveBackend({
     config: async () => ({ driveKey: KEY, googleClientId: 'gcid' }),
     fetch: fakeDriveFetch(d), now: () => clock.t, rate, ...(opts.owner ? { tokens: tok } : {}),
+    ...(opts.privateFolder ? { privateFolder: opts.privateFolder } : {}),
   });
   return { d, drive, clock, rate, tok };
 }
@@ -232,6 +233,22 @@ test('private files: create, rewrite under the held checksum, refuse a changed o
   d.meta.get(v1.id)!.trashed = true;
   const v3 = await owner.writePrivate('private.json', bytes('{"v":3}'), { id: v1.id, sha256: v2.sha256! });
   assert.notEqual(v3.id, v1.id, 'a trashed file is made again');
+});
+
+test('privateFolder: private files go to an unshared trove/<name> folder in place of appDataFolder', async () => {
+  const { d, drive } = setup({ owner: true, privateFolder: 'private-test' });
+  const owner = drive.owner!;
+  const { folderId } = await owner.connect(true);
+  const v1 = await owner.writePrivate('private.json', bytes('{"v":1}'));
+  const stand = d.meta.get(d.meta.get(v1.id)!.parents[0])!;
+  assert.equal(stand.name, 'private-test');
+  assert.equal(stand.parents[0], d.meta.get(folderId)!.parents[0], 'beside published, under trove');
+  assert.ok(!stand.anyone);
+  await assert.rejects(owner.writePrivate('private.json', bytes('{"v":9}')), errCode('changed'));
+  await owner.writePrivate('private.json', bytes('{"v":2}'), { id: v1.id, sha256: v1.sha256! });
+  assert.deepEqual((await owner.listPrivate()).map(f => f.name), ['private.json']);
+  assert.deepEqual(await owner.listPublished(), []);
+  assert.ok(![...d.meta.values()].some(f => f.parents.includes('appDataFolder')));
 });
 
 test('a 401 drops the token and retries once', async () => {

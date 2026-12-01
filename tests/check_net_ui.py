@@ -44,7 +44,7 @@ def netlify_rules():
     return headers, rewrites
 
 
-def serve(root):
+def serve(root, port=0):
     headers, rewrites = netlify_rules()
 
     class Handler(http.server.SimpleHTTPRequestHandler):
@@ -66,7 +66,7 @@ def serve(root):
                     self.send_header(k, v)
             super().end_headers()
 
-    srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), functools.partial(Handler, directory=root))
+    srv = http.server.ThreadingHTTPServer(("127.0.0.1", port), functools.partial(Handler, directory=root))
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     return srv, f"http://127.0.0.1:{srv.server_address[1]}"
 

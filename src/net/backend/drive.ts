@@ -64,6 +64,8 @@ export interface DriveDeps {
   rate?: RateConfig;
   /** where the key budget lives; localStorage shares it across tabs */
   budgetStore?: BudgetStore;
+  /** a plain folder under `trove/` in place of appDataFolder, for test accounts without drive.appdata */
+  privateFolder?: string;
   fetch?: typeof fetch;
   now?: () => number;
 }
@@ -77,7 +79,7 @@ export class DriveBackend implements Backend {
   readonly fetch: typeof fetch;
   readonly now: () => number;
 
-  constructor(private deps: DriveDeps) {
+  constructor(readonly deps: DriveDeps) {
     this.rate = deps.rate ?? RATE;
     this.fetch = deps.fetch ?? ((...a) => fetch(...a));
     this.now = deps.now ?? Date.now;
@@ -193,6 +195,7 @@ function multipart(parent: string, name: string, bytes: Bytes): { body: Blob; ty
 /** The signed-in owner: `trove/published` (anyone-with-link) and appDataFolder. */
 export class DriveOwner implements Owner {
   private published = '';
+  private privateSpace: Promise<{ parent: string; spaces: string }> | null = null;
 
   constructor(private d: DriveBackend, private tokens: TokenSource) {}
 
@@ -327,8 +330,18 @@ export class DriveOwner implements Owner {
     await this.api(`/${encodeURIComponent(id)}?fields=id`, 'trash', 'PATCH', { trashed: true });
   }
 
+  private space(): Promise<{ parent: string; spaces: string }> {
+    const name = this.d.deps.privateFolder;
+    this.privateSpace ??= name
+      ? this.folder('root', ROOT_FOLDER).then(root => this.folder(root, name)).then(parent => ({ parent, spaces: 'drive' }))
+        .catch(e => { this.privateSpace = null; throw e; })
+      : Promise.resolve({ parent: APPDATA, spaces: APPDATA });
+    return this.privateSpace;
+  }
+
   async listPrivate(): Promise<FileMeta[]> {
-    return (await this.list(`${qString(APPDATA)} in parents and trashed=false`, 'list private', { spaces: APPDATA })).map(toMeta);
+    const { parent, spaces } = await this.space();
+    return (await this.list(`${qString(parent)} in parents and trashed=false`, 'list private', { spaces })).map(toMeta);
   }
 
   async readPrivate(id: string): Promise<Bytes> {
@@ -353,9 +366,10 @@ export class DriveOwner implements Owner {
         return this.verified(await res.json() as DriveFile, bytes, name);
       }
     }
-    const same = (await this.list(`${qString(APPDATA)} in parents and name=${qString(name)} and trashed=false`, name,
-      { spaces: APPDATA, orderBy: 'createdTime' }))[0];
+    const { parent, spaces } = await this.space();
+    const same = (await this.list(`${qString(parent)} in parents and name=${qString(name)} and trashed=false`, name,
+      { spaces, orderBy: 'createdTime' }))[0];
     if (same) throw changed(same);
-    return this.create(APPDATA, name, bytes);
+    return this.create(parent, name, bytes);
   }
 }
