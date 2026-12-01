@@ -1,0 +1,105 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://accounts.google.com/gsi/client; connect-src 'self' https:; img-src 'self' https: data:; style-src 'self' https://accounts.google.com/gsi/style; frame-src https://accounts.google.com; base-uri 'none'; form-action 'self'; object-src 'none'">
+  <title>trove net</title>
+  <link rel="stylesheet" href="/style.css">
+  <link rel="stylesheet" href="/net/net.css">
+</head>
+<body>
+  <header>
+    <h1><a href="/net/" data-nav="">trove</a></h1>
+    <nav id="net-nav">
+      <a href="/net/_follows" data-nav="/_follows">follows</a>
+      <button id="share-btn" type="button" hidden>share</button>
+      <a id="net-bookmarklet" href="#" title="Drag to your bookmarks bar" hidden>add to trove</a>
+      <a href="/help#help-net">help</a>
+      <span id="account" hidden></span>
+      <button id="connect-btn" type="button" hidden>Connect Drive</button>
+    </nav>
+  </header>
+
+  <div id="notice" role="status" hidden></div>
+  <div id="progress" hidden>
+    <progress id="progress-bar" max="1" value="0"></progress>
+    <span id="progress-label"></span>
+  </div>
+  <p id="readonly-note" hidden>Read-only.  Connect Drive to vote, save links, and publish your own trove.</p>
+
+  <section id="follows-view" hidden>
+    <form id="follow-form">
+      <label for="follow-input">Follow a trove</label>
+      <div class="follow-row">
+        <input id="follow-input" type="text" autocomplete="off" placeholder="Paste a follow link or a trove.jsonl URL">
+        <button type="submit">Follow</button>
+      </div>
+    </form>
+    <p class="warn">Following a Drive trove lets you see the publisher's Google email address (Google shows the owner of any shared file).  The same goes the other way: anyone who follows you can see yours.</p>
+    <p id="demo-follows" class="hint" hidden></p>
+    <p><button id="site-follow" type="button" hidden>Follow this site's trove</button></p>
+    <p id="follows-where" class="hint"></p>
+    <ul id="source-list"></ul>
+  </section>
+
+  <div id="content-wrapper">
+    <div id="tag-sidebar"></div>
+    <div id="main-content">
+      <div id="filter-bar">
+        <input type="text" id="search-input" placeholder="Search titles, tags, notes...">
+        <div id="link-count"></div>
+        <div id="sort-controls">
+          Sort: <select id="sort-select">
+            <option value="score">Top score</option>
+            <option value="newest">Newest first</option>
+            <option value="oldest">Oldest first</option>
+            <option value="alpha">Alphabetical</option>
+            <option value="random">Random</option>
+          </select>
+        </div>
+        <div id="time-filter-controls">
+          Time period: <select id="time-filter-select">
+            <option value="all">All time</option>
+            <option value="day">Last day</option>
+            <option value="week">Last week</option>
+            <option value="month">Last month</option>
+            <option value="year">Last year</option>
+          </select>
+        </div>
+      </div>
+      <div id="links"></div>
+    </div>
+  </div>
+
+  <div id="share-panel" class="modal-overlay" hidden>
+    <div class="modal-panel" role="dialog" aria-labelledby="share-title">
+      <div class="modal-header">
+        <strong id="share-title">Share your trove</strong>
+        <button id="share-close" class="modal-close" type="button" aria-label="Close">&times;</button>
+      </div>
+      <div class="modal-body">
+        <label for="share-link">Follow link</label>
+        <div class="follow-row">
+          <input id="share-link" type="text" readonly>
+          <button id="share-copy" type="button">Copy</button>
+        </div>
+        <p class="warn">Anyone with this link can read your trove and see your Google email address.  If that matters to you, connect a separate Google account for your trove.</p>
+        <label class="check"><input id="share-encrypt" type="checkbox"> Encrypt (the key rides in the link)</label>
+        <div id="share-rotate" hidden>
+          <p class="hint">Changing this moves your trove to a new folder with a new link.  The old link stops updating, though anything already downloaded stays with whoever has it.</p>
+          <button id="share-rotate-go" type="button">Move to a new folder</button>
+        </div>
+        <div id="share-status" role="status"></div>
+      </div>
+    </div>
+  </div>
+
+  <footer>
+    <div>a <a href="https://saul.pw">saul.pw</a> project | <a href="/privacy">privacy policy</a> | <a href="/">trove.saul.pw</a></div>
+    <div><a id="demo-reset" href="#" hidden>reset demo</a></div>
+  </footer>
+
+  <script src="/net/app.js"></script>
+</body>
+</html>

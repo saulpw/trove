@@ -24,6 +24,7 @@
       <li><a href="#help-usertags">User tags</a></li>
       <li><a href="#help-adding">Adding links</a></li>
       <li><a href="#help-bookmarklet">Bookmarklet</a></li>
+      <li><a href="#help-net">Networked trove (/net)</a></li>
     </ul></nav>
     <div class="help-content">
       <h2>How trove works</h2>
@@ -99,6 +100,20 @@
         <li>Keystrokes typed into the panel stay in the panel, so the page's own keyboard shortcuts don't fire, and keyboard extensions like Vimium treat the panel as a text field (a page that grabs keys at the window level before the bookmarklet loads can still see them)</li>
         <li>On sites with a strict content security policy (e.g. the Wayback Machine), the panel can't reach trove directly, so clicking Add opens the submission in a new tab instead. Tag autocomplete is unavailable on those pages.</li>
         <li><strong>report a problem</strong> at the bottom of the panel files a GitHub issue with the current page URL, so a page where the bookmarklet misbehaves can be reported without leaving it. Anything typed in Notes is included as the description.</li>
+      </ul>
+
+      <h3 id="help-net">Networked trove (/net)</h3>
+      <p><code>/net/</code> is an experimental version of trove where each person keeps their links in their own Google Drive and follows other people's troves.  The site never receives your links; Google stores what you put in Drive.</p>
+      <ul>
+        <li><strong>Connect Drive</strong> signs in with Google (one popup) and makes a <code>trove/published</code> folder that anyone with its link can read, plus private app data for your follows.  Without connecting, the app is read-only: you can follow and browse, and the follows stay in this browser until you connect.</li>
+        <li><strong>Following:</strong> on the <code>follows</code> page, paste someone's follow link (or the URL of a <code>trove.jsonl</code>, like this site's).  Each followed source shows when it last synced, how many of its files are downloaded, and any error, with <strong>check now</strong> and <strong>unfollow</strong>.  Opening a follow link takes you to the same form.</li>
+        <li><strong>Following reveals email addresses.</strong>  Google shows the owner of any shared Drive file, so following someone lets you see their Google email, and your followers can see yours.  Use a separate Google account for your trove if that matters to you.</li>
+        <li><strong>Cards</strong> show where a link came from (<em>via</em> the sources that hold or upvoted it) and a score: one vote per person you follow, plus yours.  With more than one tag in the path, each tag's score is listed too.</li>
+        <li><strong>Voting:</strong> &#9650; and &#9660; on a tag page vote for the link under every tag in the path; on the front page they vote for the link in general.  Pressing the same arrow again withdraws the vote.  Links you voted down are hidden behind the "hidden" count.  Your old trove.saul.pw ratings are imported once as front-page votes.</li>
+        <li><strong>+</strong> on a card upvotes the link under more tags.  <strong>save</strong> copies a followed link into your own trove, crediting where it came from.</li>
+        <li><strong>Sharing:</strong> the <strong>share</strong> button shows your follow link.  <strong>Encrypt</strong> moves your trove to a new folder with a key carried in the link; the old link stops updating, but anything already downloaded stays with whoever has it.  Send the new link to the people you want to keep.</li>
+        <li><strong>Adding links:</strong> drag the networked <strong>add to trove</strong> link (shown once Drive is connected) to your bookmarks bar.  On any page it opens a small trove window that saves the link to your Drive and closes.  It is separate from the trove.saul.pw bookmarklet above.</li>
+        <li><strong>Rate limits:</strong> Google blocks anonymous downloads from a network after a few dozen in a short time, for about half an hour.  When that happens a notice says so; downloads resume by themselves and links already here stay.  The first sync of many follows can take a while, with progress shown at the top.</li>
       </ul>
     </div>
   </div>

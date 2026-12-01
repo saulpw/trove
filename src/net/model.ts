@@ -1,0 +1,156 @@
+import { matchesTagFilters } from '../filter';
+import type { Link } from '../links';
+import type { Folded } from './core/fold';
+import { LIMITS, normUrl, type SaveRec, type Vote } from './core/records';
+import { scoreOf, view } from './core/score';
+import type { SourceStatus, SyncStatus } from './sync';
+import { SELF } from './sync';
+
+export const BASE = '/net';
+
+/** Path under `/net` that is the follows page rather than a tag filter. */
+export const FOLLOWS_PATH = '_follows';
+
+export interface NetLink extends Link {
+  holders: string[];
+  /** brought in by an upvote alone */
+  upvoters: string[];
+  /** score per active tag, shown when the filter has more than one */
+  tagScores: [string, number][];
+  mine: boolean;
+}
+
+/** `/net/games/-retro` -> the path below `/net`, '' at the root. */
+export function appPath(pathname: string): string {
+  const rest = pathname.startsWith(BASE) ? pathname.slice(BASE.length) : pathname;
+  return rest.replace(/\/index\.html$/, '').replace(/\/+$/, '');
+}
+
+/** Short name for a source in "via X". */
+export function sourceLabel(id: string): string {
+  if (id === SELF) return 'you';
+  if (id.startsWith('url:')) {
+    try { return new URL(id.slice(4)).hostname.replace(/^www\./, ''); } catch { /* fall through */ }
+  }
+  if (id.startsWith('drive:')) {
+    const f = id.slice(6);
+    return f.length > 20 ? `${f.slice(0, 8)}…` : f;
+  }
+  return id;
+}
+
+/** Tags a vote applies to: every included filter tag, or '' (the URL in general) at the root. */
+export const voteTags = (filter: readonly string[]): string[] => {
+  const inc = filter.filter(t => !t.startsWith('-'));
+  return inc.length ? inc : [''];
+};
+
+/** Scored, filtered links as the shared filter/sort/render code expects them. */
+export function netLinks(f: Folded, filter: readonly string[]): NetLink[] {
+  const inc = filter.filter(t => !t.startsWith('-'));
+  const exc = filter.filter(t => t.startsWith('-'));
+  const tags = voteTags(filter);
+  return view(f, inc, { self: SELF }).map((s): NetLink => {
+    const link: NetLink = {
+      url: s.url,
+      added: new Date(s.ts).toISOString(),
+      title: s.title,
+      tags: s.tags.join(' '),
+      sources: [...s.holders, ...s.via],
+      via: [...s.holders, ...s.via].filter(a => a !== SELF).map(sourceLabel).join(', '),
+      score: s.score,
+      holders: s.holders,
+      upvoters: s.via,
+      tagScores: tags.length > 1 ? tags.map(t => [t, scoreOf(f, s.url, t).score]) : [],
+      mine: s.holders.includes(SELF),
+    };
+    if (s.desc) link.notes = s.desc;
+    if (s.thumb) link.thumbnail = s.thumb;
+    return link;
+  }).filter(l => matchesTagFilters(l, exc));
+}
+
+/** The owner's explicit votes on `url` for each tag; 0 where none. */
+export function myVotes(f: Folded, url: string, tags: readonly string[]): Vote[] {
+  const mine = f.votes.get(url)?.get(SELF);
+  return tags.map(t => mine?.get(t)?.v ?? 0);
+}
+
+/** Pressing up (1) or down (-1): set it, or withdraw it when every tag already has it. */
+export const nextVote = (current: readonly Vote[], dir: 1 | -1): Vote => (current.every(v => v === dir) ? 0 : dir);
+
+/** url -> the owner's vote, for the shared visible/hidden split. */
+export function ratingsOf(f: Folded, links: readonly NetLink[], tags: readonly string[]): Record<string, number> {
+  const out: Record<string, number> = {};
+  for (const l of links) {
+    const v = myVotes(f, l.url, tags);
+    out[l.url] = v.includes(-1) ? -1 : v.includes(1) ? 1 : 0;
+  }
+  return out;
+}
+
+/** A followed link copied into the owner's trove, crediting the first source that holds it. */
+export function saveFields(l: NetLink): Omit<SaveRec, 'type' | 'id' | 'ts'> | null {
+  const via = [...l.holders, ...l.upvoters].find(a => a !== SELF);
+  if (l.mine || !via) return null;
+  const out: Omit<SaveRec, 'type' | 'id' | 'ts'> = { url: l.url, via };
+  if (l.title && l.title !== l.url) out.title = l.title;
+  if (l.tags) out.tags = l.tags;
+  return out;
+}
+
+/** trove.saul.pw's localStorage `trove_ratings` as general (tag '') votes; bad entries dropped. */
+export function ratingsToVotes(raw: string | null): { url: string; v: Vote }[] {
+  let obj: unknown;
+  try { obj = JSON.parse(raw ?? '{}'); } catch { return []; }
+  if (!obj || typeof obj !== 'object' || Array.isArray(obj)) return [];
+  const out: { url: string; v: Vote }[] = [];
+  for (const [k, n] of Object.entries(obj)) {
+    const url = normUrl(k);
+    if (url && typeof n === 'number' && n !== 0) out.push({ url, v: n > 0 ? 1 : -1 });
+  }
+  return out;
+}
+
+/** Tags in use, most used first, for autocomplete. */
+export function tagNames(links: readonly { tags?: string }[]): string[] {
+  const n = new Map<string, number>();
+  for (const l of links) for (const t of (l.tags ?? '').split(' ')) if (t) n.set(t, (n.get(t) ?? 0) + 1);
+  return [...n].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).map(([t]) => t);
+}
+
+export function ago(ms: number, now: number): string {
+  if (!ms) return 'never';
+  const s = Math.max(0, Math.round((now - ms) / 1000));
+  if (s < 60) return 'just now';
+  if (s < 3600) return `${Math.floor(s / 60)} min ago`;
+  if (s < 86400) return `${Math.floor(s / 3600)} h ago`;
+  return `${Math.floor(s / 86400)} d ago`;
+}
+
+export function sourceLine(s: SourceStatus, now: number): string {
+  const parts = [s.checking ? 'checking…' : `synced ${ago(s.listedAt, now)}`, `${s.have}/${s.files} files`];
+  if (s.queued) parts.push(`${s.queued} queued`);
+  if (s.unreadable) parts.push(`${s.unreadable} unreadable (wrong or missing key?)`);
+  if (s.rejected) parts.push(`${s.rejected} records rejected`);
+  return parts.join(' · ');
+}
+
+/** Cold-start progress across all sources, or null when nothing is waiting. */
+export function progress(st: SyncStatus): { have: number; files: number; label: string } | null {
+  let have = 0;
+  let files = 0;
+  for (const s of st.sources) { have += s.have; files += s.files; }
+  const listing = st.sources.filter(s => !s.listedAt).length;
+  if (have >= files && !listing) return null;
+  const parts = [`${have} of ${files} files`];
+  if (listing) parts.push(`${listing} source${listing === 1 ? '' : 's'} not listed yet`);
+  return { have, files, label: parts.join(', ') };
+}
+
+/** `?url=&title=&notes=` for the add popup; null when the URL isn't an http(s) link. */
+export function addParams(search: string): { url: string; title: string; notes: string } | null {
+  const q = new URLSearchParams(search);
+  const url = normUrl(q.get('url') ?? '');
+  return url ? { url, title: (q.get('title') ?? '').slice(0, LIMITS.title), notes: (q.get('notes') ?? '').slice(0, LIMITS.desc) } : null;
+}

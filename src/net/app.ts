@@ -1,0 +1,401 @@
+import bookmarkletCode from '../../_build/net/bookmarklet-code.txt';
+import { filterLinksByTime, searchLinks, sortLinks, splitByRating, tagFiltersFromPath } from '../filter';
+import { esc } from '../render';
+import { handleAddTagClick, initSidebarTagMenu, initTagMenu, renderTagSidebar, setTagHost } from '../tags';
+import { Cache, idbStore, memoryStore, requestPersist } from './backend/cache';
+import { DEMO_FOLLOWS, DEMO_STORAGE_KEY, reloadDemo, type FakeBackend } from './backend/fake';
+import { createBackend, isFake } from './backend/index';
+import { BackendError, type Backend } from './backend/types';
+import { fold, type Folded } from './core/fold';
+import { formatFollow, parseFollow, sourceId } from './core/share';
+import { renderNetCards } from './cards';
+import { FOLLOWS_KEY, LocalFollows, type Follows } from './follows';
+import {
+  BASE, FOLLOWS_PATH, appPath, myVotes, netLinks, nextVote, progress, ratingsOf, ratingsToVotes, saveFields,
+  sourceLabel, sourceLine, tagNames, voteTags, type NetLink,
+} from './model';
+import { OwnTrove } from './own';
+import { CHANNEL, rememberedUser, storage } from './session';
+import { SELF, SyncEngine, type SyncStatus } from './sync';
+
+const RATINGS_KEY = 'trove_ratings';
+const IMPORTED_KEY = 'trove-net-ratings-imported';
+
+const $ = <T extends HTMLElement = HTMLElement>(id: string): T => document.getElementById(id) as T;
+
+const kv = storage();
+const fake = isFake(location.search);
+let backend: Backend;
+let engine: SyncEngine;
+const local = new LocalFollows(kv);
+let follows: Follows = local;
+let own: OwnTrove | null = null;
+let folded: Folded = fold([]);
+let status: SyncStatus = { sources: [], queued: 0, downloading: 0, blockedUntil: 0, notice: null };
+let shown: NetLink[] = [];
+let names: string[] = [];
+let showingHidden = false;
+let ownError = '';
+
+const filters = (): string[] => tagFiltersFromPath(appPath(location.pathname));
+const onFollowsPage = (): boolean => appPath(location.pathname) === `/${FOLLOWS_PATH}`;
+const href = (path: string): string => `${BASE}${path || '/'}${location.search}`;
+
+function navigateTo(path: string): void {
+  showingHidden = false;
+  history.pushState(null, '', href(path));
+  render();
+}
+
+function say(msg: string): void {
+  ownError = msg;
+  renderBanner();
+}
+
+function needOwn(what: string): OwnTrove | null {
+  if (!own) say(`Connect Drive to ${what}.`);
+  return own;
+}
+
+
+function renderLinks(): void {
+  const tagFilter = filters();
+  const tags = voteTags(tagFilter);
+  const crumbs = [`<a href="${esc(href(''))}" data-nav="">trove</a>`];
+  tagFilter.forEach((t, i) => crumbs.push(`<a href="${esc(href('/' + tagFilter.slice(0, i + 1).join('/')))}" data-nav="/${esc(tagFilter.slice(0, i + 1).join('/'))}">${esc(t)}</a>`));
+  document.querySelector('h1')!.innerHTML = crumbs.join(' <span class="breadcrumb-sep">/</span> ');
+  document.title = tagFilter.length ? `${tagFilter.join('/')} - trove net` : 'trove net';
+
+  const all = netLinks(folded, tagFilter);
+  names = tagNames(all);
+  const period = $<HTMLSelectElement>('time-filter-select').value;
+  const matched = searchLinks(filterLinksByTime(all, period), $<HTMLInputElement>('search-input').value);
+  const { visible, hidden } = splitByRating(matched, ratingsOf(folded, matched, tags));
+  const list = showingHidden ? hidden : visible;
+  const sortBy = $<HTMLSelectElement>('sort-select').value;
+  shown = sortBy === 'score' ? list : sortLinks(list, sortBy);
+
+  const box = $('links');
+  if (!shown.length) {
+    const none = status.sources.length || own ? 'No links here yet.' : 'Follow someone to see links here.';
+    box.innerHTML = `<div class="empty">${showingHidden ? 'No hidden links.' : none}</div>`;
+  } else {
+    box.innerHTML = renderNetCards(shown, { votes: url => myVotes(folded, url, tags), signedIn: !!own });
+  }
+  renderTagSidebar(list, tagFilter);
+  const n = shown.length;
+  const toggle = showingHidden ? 'show visible' : hidden.length ? `${hidden.length} hidden` : '';
+  $('link-count').innerHTML = `${n} link${n === 1 ? '' : 's'}${toggle ? ` (<a href="#" data-act="hidden">${toggle}</a>)` : ''}`;
+}
+
+function vote(el: HTMLElement, dir: 1 | -1): void {
+  const o = needOwn('vote');
+  if (!o) return;
+  const card = el.closest<HTMLElement>('.link')!;
+  const url = card.dataset.url!;
+  const tags = voteTags(filters());
+  const v = nextVote(myVotes(folded, url, tags), dir);
+  for (const t of tags) o.vote(url, t, v, card.dataset.title || undefined);
+}
+
+function save(el: HTMLElement): void {
+  const o = needOwn('save links');
+  if (!o) return;
+  const l = shown.find(x => x.url === el.closest<HTMLElement>('.link')!.dataset.url);
+  const f = l && saveFields(l);
+  if (f) o.save(f);
+}
+
+function onLinksClick(e: Event): void {
+  const el = (e.target as HTMLElement).closest<HTMLElement>('[data-act]');
+  if (!el) return;
+  e.preventDefault();
+  e.stopPropagation();
+  switch (el.dataset.act) {
+    case 'up': vote(el, 1); break;
+    case 'down': vote(el, -1); break;
+    case 'save': save(el); break;
+    case 'addtag': handleAddTagClick(e, el); break;
+  }
+}
+
+
+function renderFollows(): void {
+  document.querySelector('h1')!.innerHTML = `<a href="${esc(href(''))}" data-nav="">trove</a> <span class="breadcrumb-sep">/</span> follows`;
+  document.title = 'follows - trove net';
+  const now = Date.now();
+  const byId = new Map(status.sources.map(s => [s.id, s]));
+  const rows = follows.follows().map(({ source, target }) => {
+    const s = byId.get(source);
+    const kind = target.kind === 'url' ? 'web' : target.key ? 'Drive, encrypted' : 'Drive';
+    const err = s?.lastError ? `<div class="source-error">${esc(s.lastError.message)}</div>` : '';
+    return `<li class="source" data-source="${esc(source)}">
+      <div class="source-head"><strong>${esc(sourceLabel(source))}</strong> <span class="source-kind">${kind}</span></div>
+      <div class="source-line">${s ? esc(sourceLine(s, now)) : 'waiting…'}</div>${err}
+      <div class="source-acts"><button data-act="check">check now</button> <button data-act="unfollow">unfollow</button></div>
+    </li>`;
+  });
+  $('source-list').innerHTML = rows.join('') || '<li class="empty">Not following anyone yet.</li>';
+  $('follows-where').textContent = own
+    ? `Follows are kept in your Google Drive (${own.account.email || 'connected'}), on every device you connect.`
+    : 'Follows are kept in this browser until you connect Drive.';
+  $('demo-follows').hidden = !fake;
+  $('site-follow').hidden = fake;
+}
+
+function followInput(raw: string): void {
+  const t = parseFollow(raw);
+  if (!t) { say('That is not a follow link or an http(s) URL.'); return; }
+  if (own && t.kind === 'drive' && t.folderId === own.account.folderId) { say('That is your own trove.'); return; }
+  follows.follow(t);
+  $<HTMLInputElement>('follow-input').value = '';
+  say('');
+  renderFollows();
+}
+
+function onFollowsClick(e: Event): void {
+  const el = (e.target as HTMLElement).closest<HTMLElement>('[data-act]');
+  if (!el) return;
+  const id = el.closest<HTMLElement>('[data-source]')?.dataset.source;
+  const f = follows.follows().find(x => x.source === id);
+  if (el.dataset.act === 'check' && id) void engine.checkNow(id);
+  else if (el.dataset.act === 'unfollow' && f) follows.unfollow(f.target);
+  else if (el.dataset.act === 'demo') $<HTMLInputElement>('follow-input').value = el.dataset.link!;
+  else return;
+  e.preventDefault();
+}
+
+
+function renderBanner(): void {
+  const msgs: string[] = [];
+  if (status.notice) {
+    const min = Math.max(1, Math.ceil((status.blockedUntil - Date.now()) / 60_000));
+    msgs.push(`${status.notice}.  Downloads pause and resume by themselves in about ${min} min; links already here stay.`);
+  }
+  if (ownError) msgs.push(ownError);
+  $('notice').textContent = msgs.join('  ');
+  $('notice').hidden = !msgs.length;
+  const p = progress(status);
+  $('progress').hidden = !p;
+  if (p) {
+    const bar = $<HTMLProgressElement>('progress-bar');
+    bar.max = Math.max(1, p.files);
+    bar.value = p.have;
+    $('progress-label').textContent = `Syncing follows: ${p.label}`;
+  }
+}
+
+function renderHeader(): void {
+  $('connect-btn').hidden = !!own || !backend?.owner;
+  $('share-btn').hidden = !own;
+  $('account').hidden = !own;
+  $('account').textContent = own ? own.account.email || 'Drive connected' : '';
+  $('readonly-note').hidden = !!own;
+  $('net-bookmarklet').hidden = !own;
+}
+
+function render(): void {
+  const page = onFollowsPage();
+  $('follows-view').hidden = !page;
+  $('content-wrapper').hidden = page;
+  if (page) renderFollows(); else renderLinks();
+  renderHeader();
+  renderBanner();
+}
+
+
+function renderShare(): void {
+  const o = own;
+  if (!o) return;
+  $<HTMLInputElement>('share-link').value = o.followLink(`${location.origin}${BASE}/`);
+  $<HTMLInputElement>('share-encrypt').checked = o.encrypted;
+  $('share-rotate').hidden = true;
+  $('share-status').textContent = '';
+}
+
+async function rotate(): Promise<void> {
+  const o = needOwn('publish');
+  if (!o) return;
+  const encrypt = $<HTMLInputElement>('share-encrypt').checked;
+  $('share-status').textContent = 'Moving your trove to a new folder…';
+  try {
+    await o.rotate(encrypt);
+    renderShare();
+    $('share-status').textContent = 'Done.  Send the new link to the people you want to keep.';
+  } catch (e) {
+    $('share-status').textContent = `Could not rotate: ${(e as Error).message}`;
+  }
+}
+
+function initShare(): void {
+  const panel = $('share-panel');
+  $('share-btn').addEventListener('click', () => { renderShare(); panel.hidden = false; });
+  $('share-close').addEventListener('click', () => { panel.hidden = true; });
+  panel.addEventListener('click', e => { if (e.target === panel) panel.hidden = true; });
+  $('share-copy').addEventListener('click', async () => {
+    const input = $<HTMLInputElement>('share-link');
+    try {
+      await navigator.clipboard.writeText(input.value);
+      $('share-status').textContent = 'Copied.';
+    } catch {
+      input.select();
+      $('share-status').textContent = 'Press Ctrl+C to copy.';
+    }
+  });
+  $('share-encrypt').addEventListener('change', () => {
+    $('share-rotate').hidden = $<HTMLInputElement>('share-encrypt').checked === own?.encrypted;
+  });
+  $('share-rotate-go').addEventListener('click', () => { void rotate(); });
+}
+
+
+function importRatings(o: OwnTrove): void {
+  try {
+    if (kv?.getItem(IMPORTED_KEY)) return;
+    const voted = new Set(o.records().flatMap(r => (r.type === 'vote' && r.tag === '' ? [r.url] : [])));
+    for (const { url, v } of ratingsToVotes(kv?.getItem(RATINGS_KEY) ?? null)) if (!voted.has(url)) o.vote(url, '', v);
+    kv?.setItem(IMPORTED_KEY, '1');
+  } catch (e) {
+    console.error('ratings import:', e);
+  }
+}
+
+async function connect(interactive: boolean): Promise<void> {
+  const owner = backend.owner;
+  if (!owner || own) return;
+  try {
+    const o = await OwnTrove.open(owner, interactive, {
+      storage: kv,
+      onError: e => say(`Saving to Drive failed; it will retry: ${(e as Error).message}`),
+    });
+    own = o;
+    if (local.follows().length) {
+      local.moveInto(o);
+      await o.flush();
+    }
+    follows = o;
+    await engine.use(o);
+    importRatings(o);
+    say('');
+  } catch (e) {
+    if (interactive) {
+      const be = e as BackendError;
+      say(be.code === 'sharing_refused'
+        ? 'This Google account may not share files by link (a Workspace policy).  Try a personal Google account.'
+        : `Could not connect Drive: ${be.message}`);
+    }
+  }
+  render();
+}
+
+function bookmarkletHref(): string {
+  const add = `${location.origin}${BASE}/add${fake ? '?backend=fake' : ''}`;
+  return `javascript:void((function(){var __TROVE_ADD__=${JSON.stringify(add)};${bookmarkletCode}})())`;
+}
+
+function initChannel(): void {
+  if (typeof BroadcastChannel === 'undefined') return;
+  new BroadcastChannel(CHANNEL).onmessage = () => {
+    if (fake && kv) reloadDemo(backend as FakeBackend, kv);
+    void own?.refresh();
+  };
+}
+
+/** A `#follow=` link opened in the app: prefill the follow form, with the email warning beside it. */
+function takeFollowFragment(): void {
+  if (!location.hash.includes('follow=')) return;
+  const t = parseFollow(location.hash);
+  history.replaceState(null, '', href(`/${FOLLOWS_PATH}`));
+  if (t) {
+    $<HTMLInputElement>('follow-input').value = formatFollow(t, `${location.origin}${BASE}/`);
+    if (follows.follows().some(f => f.source === sourceId(t))) say('Already following; following again updates its key.');
+  }
+}
+
+function resetDemo(): void {
+  try { kv?.setItem(DEMO_STORAGE_KEY, 'null'); kv?.setItem(IMPORTED_KEY, ''); kv?.setItem(FOLLOWS_KEY, '[]'); } catch { /* ignore */ }
+  indexedDB.deleteDatabase('trove-net-fake');
+  location.href = href('');
+}
+
+function wire(): void {
+  setTagHost({
+    pageTags: filters,
+    navigateTo,
+    ratings: () => ({}),
+    descriptions: () => ({}),
+    tagNames: () => names,
+    canEdit: () => false,
+    user: () => '',
+    submit: fields => {
+      const o = needOwn('tag links');
+      if (!o || fields.action !== 'add_tag') return;
+      const title = shown.find(l => l.url === fields.url)?.title;
+      for (const t of fields.tags.split(' ').filter(Boolean)) o.vote(fields.url, t, 1, title);
+    },
+  });
+  initTagMenu();
+  initSidebarTagMenu();
+  $('links').addEventListener('click', onLinksClick);
+  $('links').addEventListener('error', e => {
+    if (e.target instanceof HTMLImageElement) e.target.closest('.card-thumb')?.remove();
+  }, true);
+  $('link-count').addEventListener('click', e => {
+    if (!(e.target as HTMLElement).closest('[data-act="hidden"]')) return;
+    e.preventDefault();
+    showingHidden = !showingHidden;
+    render();
+  });
+  document.addEventListener('click', e => {
+    const a = (e.target as HTMLElement).closest<HTMLAnchorElement>('a[data-nav]');
+    const m = e as MouseEvent;
+    if (!a || m.button !== 0 || m.metaKey || m.ctrlKey) return;
+    e.preventDefault();
+    navigateTo(a.dataset.nav!);
+  });
+  window.addEventListener('popstate', () => { showingHidden = false; render(); });
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'hidden') own?.flush().catch(e => console.error('flush:', e));
+  });
+  $('search-input').addEventListener('input', render);
+  for (const id of ['sort-select', 'time-filter-select']) $(id).addEventListener('change', render);
+  $('follow-form').addEventListener('submit', e => { e.preventDefault(); followInput($<HTMLInputElement>('follow-input').value); });
+  $('follows-view').addEventListener('click', onFollowsClick);
+  $('site-follow').addEventListener('click', () => followInput(`${location.origin}/trove.jsonl`));
+  $('demo-follows').innerHTML = `Demo sources: ${DEMO_FOLLOWS.map(f => `<a href="#" data-act="demo" data-link="${esc(`${location.origin}${BASE}/#follow=${f}`)}">${esc(sourceLabel(`drive:${f.split('.')[0]}`))}</a>`).join(' ')}`;
+  $('connect-btn').addEventListener('click', () => { void connect(true); });
+  $('connect-btn').addEventListener('pointerenter', () => backend.warm?.());
+  $<HTMLAnchorElement>('net-bookmarklet').href = bookmarkletHref();
+  $('net-bookmarklet').addEventListener('click', e => { e.preventDefault(); say('Drag "add to trove" to your bookmarks bar, then click it on any page.'); });
+  $('demo-reset').hidden = !fake;
+  $('demo-reset').addEventListener('click', e => { e.preventDefault(); resetDemo(); });
+  initShare();
+}
+
+async function main(): Promise<void> {
+  wire();
+  const google = rememberedUser(kv);
+  backend = await createBackend(location.search, google, kv);
+  const store = await idbStore(fake ? 'trove-net-fake' : undefined).catch(() => memoryStore());
+  void requestPersist();
+  engine = new SyncEngine({ backend, cache: new Cache(store) });
+  engine.subscribe(e => {
+    if (e.type === 'fold') {
+      folded = e.folded;
+      render();
+      return;
+    }
+    status = e.status;
+    if (onFollowsPage()) renderFollows();
+    renderBanner();
+  });
+  takeFollowFragment();
+  await engine.use(local);
+  await engine.start();
+  initChannel();
+  if (fake || google.user) await connect(false);
+  render();
+  (window as unknown as { troveNet: unknown }).troveNet = fake ? { backend, engine, own: () => own } : undefined;
+}
+
+void main();

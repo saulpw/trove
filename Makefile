@@ -1,6 +1,6 @@
 BUILDDIR := _build
 
-.PHONY: setup setup-worktrees serve add build typecheck test test-js test-csp dedup compact compact-fast extract-inbox import process-issues process-local fill-titles add-user remove-user list-users web-extract web-import pull-links push-links tags create-build-hook normalize-tags autotag rewrite-amazon probe-fixture probe-run
+.PHONY: setup setup-worktrees serve add build typecheck test test-js test-csp test-net-ui dedup compact compact-fast extract-inbox import process-issues process-local fill-titles add-user remove-user list-users web-extract web-import pull-links push-links tags create-build-hook normalize-tags autotag rewrite-amazon probe-fixture probe-run
 
 COUNT ?= 1
 
@@ -54,7 +54,10 @@ build: pull-links tags
 	python3 scripts/dedup_trove.py .links/trove-log.jsonl ${BUILDDIR}/trove.jsonl
 	mkdir -p ${BUILDDIR}/net
 	npx esbuild src/net/probe.ts --bundle --outfile=${BUILDDIR}/net/probe.js
-	cp src/net/probe.html ${BUILDDIR}/net/
+	npx esbuild src/net/bookmarklet.ts --bundle --minify --outfile=${BUILDDIR}/net/bookmarklet-code.txt
+	npx esbuild src/net/app.ts --bundle --loader:.txt=text --outfile=${BUILDDIR}/net/app.js
+	npx esbuild src/net/add.ts --bundle --outfile=${BUILDDIR}/net/add.js
+	cp src/net/probe.html src/net/index.html src/net/add.html src/net/net.css ${BUILDDIR}/net/
 
 # Write the dtrove Drive probe fixture: make probe-fixture PROBE_FIXTURE=~/git/trove/.meta/tmp/dtrove-probe-fixture
 PROBE_FIXTURE ?= ${BUILDDIR}/probe-fixture
@@ -86,6 +89,9 @@ test-js:
 PLAYWRIGHT_PY ?= ${HOME}/.venvs/claude/bin/python
 test-csp:
 	${PLAYWRIGHT_PY} tests/check_bookmarklet_csp.py
+
+test-net-ui: build
+	${PLAYWRIGHT_PY} tests/check_net_ui.py ${BUILDDIR} ${SHOTS}
 
 # Deduplicate trove-log.jsonl (standalone)
 dedup:

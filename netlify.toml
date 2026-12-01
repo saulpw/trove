@@ -36,6 +36,16 @@
   status = 200
 
 [[redirects]]
+  from = "/net/add"
+  to = "/net/add.html"
+  status = 200
+
+[[redirects]]
+  from = "/net/*"
+  to = "/net/index.html"
+  status = 200
+
+[[redirects]]
   from = "/*"
   to = "/index.html"
   status = 200

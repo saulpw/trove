@@ -15,7 +15,7 @@ export function matchesTagFilters(link: Link, tagFilters: string[]): boolean {
   return tagFilters.every(f => f.startsWith('-') ? !linkTags.includes(f.slice(1)) : linkTags.includes(f));
 }
 
-export function filterLinksByTime(links: Link[], period: string): Link[] {
+export function filterLinksByTime<L extends Link>(links: L[], period: string): L[] {
   if (period === 'all') return links;
 
   const now = new Date();
@@ -46,19 +46,19 @@ export function filterLinksByTime(links: Link[], period: string): Link[] {
 }
 
 // Case-insensitive substring match on title, tags, and notes
-export function searchLinks(links: Link[], query: string): Link[] {
+export function searchLinks<L extends Link>(links: L[], query: string): L[] {
   const q = query.trim().toLowerCase();
   if (!q) return links;
   return links.filter(link =>
     [link.title, link.tags, link.notes].some(field => (field || '').toLowerCase().includes(q)));
 }
 
-export function splitByRating(links: Link[], ratings: Record<string, number>): { visible: Link[]; hidden: Link[] } {
-  const rating = (link: Link) => ratings[link.url] || 0;
+export function splitByRating<L extends Link>(links: L[], ratings: Record<string, number>): { visible: L[]; hidden: L[] } {
+  const rating = (link: L) => ratings[link.url] || 0;
   return { visible: links.filter(l => rating(l) >= 0), hidden: links.filter(l => rating(l) < 0) };
 }
 
-export function sortLinks(links: Link[], sortBy: string): Link[] {
+export function sortLinks<L extends Link>(links: L[], sortBy: string): L[] {
   const sorted = [...links];
   switch (sortBy) {
     case 'oldest':

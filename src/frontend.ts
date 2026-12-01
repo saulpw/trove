@@ -1,6 +1,6 @@
 import bookmarkletCode from '../_build/bookmarklet-code.txt';
 import { getCredentials, clearCredentials, isSignedIn, showSignIn, handleSignIn, togglePasswordVisibility, initSignInForm } from './auth';
-import { renderTag, renderTagSidebar, initTagMenu, initSidebarTagMenu, handleAddTagClick, isUserTag, userTagUsername } from './tags';
+import { renderTag, renderTagSidebar, initTagMenu, initSidebarTagMenu, handleAddTagClick, isUserTag, userTagUsername, setTagHost } from './tags';
 import { initAutocomplete } from './autocomplete';
 import { Link, LinkSource, jsonlSource } from './links';
 import { tagFiltersFromPath, matchesTagFilters, filterLinksByTime, searchLinks, splitByRating, sortLinks } from './filter';
@@ -45,7 +45,6 @@ let currentLinks: Link[] = [];
 // Store current page tags to exclude from display
 let currentPageTags: string[] = [];
 export const getCurrentPageTags = (): string[] => currentPageTags;
-export const currentPath = () => currentPageTags.length ? '/' + currentPageTags.join('/') : '';
 // Track hidden count for current filter
 let currentHiddenCount = 0;
 // Whether current page truncates display
@@ -492,6 +491,17 @@ async function loadTagDescriptions(): Promise<void> {
     allTagNames = names;
   } catch {}
 }
+
+setTagHost({
+  pageTags: getCurrentPageTags,
+  navigateTo,
+  ratings: getRatings,
+  descriptions: getTagDescriptions,
+  tagNames: getAllTagNames,
+  canEdit: isSignedIn,
+  user: () => getCredentials()?.username || '',
+  submit: fields => { void submitToBackend(fields); },
+});
 
 // Initialize on page load
 updateBookmarkletHref();

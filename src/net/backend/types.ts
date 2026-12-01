@@ -44,7 +44,11 @@ export interface Owner {
   writePrivate(name: string, bytes: Bytes, prev?: Held): Promise<FileMeta>;
 }
 
-export interface Backend extends Reader { readonly owner: Owner | null }
+export interface Backend extends Reader {
+  readonly owner: Owner | null;
+  /** Load sign-in ahead of a click, so the popup opens inside the click's activation. */
+  warm?(): void;
+}
 
 export type BackendErrorCode =
   | 'sharing_refused' // the account may not share anyone-with-link (Workspace policy)

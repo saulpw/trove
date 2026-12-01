@@ -9,7 +9,7 @@ export interface Follows extends FollowList {
   unfollow(t: FollowTarget): void;
 }
 
-const KEY = 'trove-net-follows';
+export const FOLLOWS_KEY = 'trove-net-follows';
 
 /** Follows kept in this browser while signed out; `moveInto` hands them to the owner's trove on connect. */
 export class LocalFollows implements Follows {
@@ -19,7 +19,7 @@ export class LocalFollows implements Follows {
 
   follows(): { source: string; target: FollowTarget }[] {
     let raw: unknown = [];
-    try { raw = JSON.parse(this.kv?.getItem(KEY) ?? '[]'); } catch { /* unreadable: none */ }
+    try { raw = JSON.parse(this.kv?.getItem(FOLLOWS_KEY) ?? '[]'); } catch { /* unreadable: none */ }
     const out = new Map<string, FollowTarget>();
     for (const s of Array.isArray(raw) ? raw : []) {
       const t = typeof s === 'string' ? parseFollow(s) : null;
@@ -29,7 +29,7 @@ export class LocalFollows implements Follows {
   }
 
   private save(targets: FollowTarget[]): void {
-    try { this.kv?.setItem(KEY, JSON.stringify(targets.map(t => formatFollow(t, '')))); } catch { /* storage blocked */ }
+    try { this.kv?.setItem(FOLLOWS_KEY, JSON.stringify(targets.map(t => formatFollow(t, '')))); } catch { /* storage blocked */ }
     for (const fn of this.listeners) fn();
   }
 

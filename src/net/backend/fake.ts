@@ -1,5 +1,6 @@
-import { encodeOps } from '../core/codec';
-import type { LinkRec } from '../core/records';
+import { fromBase64url, toBase64url } from '../core/b64';
+import { encodeOps, importKey } from '../core/codec';
+import type { LinkRec, Rec } from '../core/records';
 import type { FollowTarget } from '../core/share';
 import {
   BackendError, fileKind, sha256Hex, stamp,
@@ -20,6 +21,19 @@ export interface FakeDeps {
 const folderKey = (src: FollowTarget): string => (src.kind === 'drive' ? src.folderId : `url:${src.url}`);
 const copy = (b: Bytes): Bytes => new Uint8Array(b);
 
+type Stored = { meta: FileMeta; bytes: Bytes };
+type StoredJson = [FileMeta, string];
+const toJson = (m: Map<string, Stored>): StoredJson[] => [...m.values()].map(e => [e.meta, toBase64url(e.bytes)]);
+const fromJson = (rows: StoredJson[]): Map<string, Stored> =>
+  new Map(rows.map(([meta, b]) => [meta.id, { meta, bytes: fromBase64url(b) ?? new Uint8Array() }]));
+
+/** A fake's whole state as JSON-safe data: Drive folders, the owner's private files, sign-in, and ID counters. */
+export interface FakeDump {
+  n: number;
+  folders: [string, StoredJson[]][];
+  owner: { priv: StoredJson[]; ids: number; pubs: string[]; folderId: string; signedIn: boolean };
+}
+
 /** In-memory backend with scriptable latency, failures, and Google's per-IP block; folders keyed as `folderKey`. */
 export class FakeBackend implements Backend {
   readonly owner: FakeOwner;
@@ -31,6 +45,8 @@ export class FakeBackend implements Backend {
   private failures: Failure[] = [];
   private blockedUntil = 0;
   private n = 0;
+  /** after anything a later `restore` should see changes */
+  onWrite: (() => void) | null = null;
 
   constructor(deps: FakeDeps = {}) {
     this.now = deps.now ?? Date.now;
@@ -50,10 +66,25 @@ export class FakeBackend implements Backend {
       sha256: await sha256Hex(bytes), modified,
     };
     this.folder(folder).set(meta.id, { meta, bytes: copy(bytes) });
+    this.onWrite?.();
     return { ...meta };
   }
 
-  removeFile(folder: string, id: string): void { this.folders.get(folder)?.delete(id); }
+  removeFile(folder: string, id: string): void {
+    this.folders.get(folder)?.delete(id);
+    this.onWrite?.();
+  }
+
+  dump(): FakeDump {
+    return { n: this.n, folders: [...this.folders].map(([id, m]) => [id, toJson(m)]), owner: this.owner.dump() };
+  }
+
+  restore(d: FakeDump): void {
+    this.n = d.n;
+    this.folders.clear();
+    for (const [id, rows] of d.folders) this.folders.set(id, fromJson(rows));
+    this.owner.restore(d.owner);
+  }
 
   /** The next `times` calls of `op` (whose target or file ID equals `match`, if given) throw `error`. */
   failNext(op: FakeOp, error: BackendError, { times = 1, match }: { times?: number; match?: string } = {}): void {
@@ -119,6 +150,18 @@ export class FakeOwner implements Owner {
     return id;
   }
 
+  dump(): FakeDump['owner'] {
+    return { priv: toJson(this.priv), ids: this.ids.n, pubs: [...this.pubs], folderId: this.folderId, signedIn: this.signedIn };
+  }
+
+  restore(d: FakeDump['owner']): void {
+    this.priv = fromJson(d.priv);
+    this.ids = { n: d.ids };
+    this.pubs = [...d.pubs];
+    this.folderId = d.folderId;
+    this.signedIn = d.signedIn;
+  }
+
   private async ready(op: FakeOp, target: string): Promise<void> {
     await this.b.gate(op, target);
     if (!this.signedIn) throw new BackendError('auth', 'Google sign-in needed');
@@ -126,7 +169,10 @@ export class FakeOwner implements Owner {
 
   async connect(interactive: boolean, folderId?: string): Promise<Account> {
     await this.b.gate('connect', this.folderId);
-    if (interactive) this.signedIn = true;
+    if (interactive && !this.signedIn) {
+      this.signedIn = true;
+      this.b.onWrite?.();
+    }
     if (!this.signedIn) throw new BackendError('auth', 'Google sign-in needed');
     if (folderId && this.pubs.includes(folderId)) this.folderId = folderId;
     else if (!this.pubs.includes(this.folderId)) this.folderId = this.pubs[0] ?? this.made();
@@ -137,6 +183,7 @@ export class FakeOwner implements Owner {
   async newPublished(): Promise<Account> {
     await this.ready('connect', 'new');
     this.folderId = this.made();
+    this.b.onWrite?.();
     return { email: this.email, folderId: this.folderId };
   }
 
@@ -170,6 +217,7 @@ export class FakeOwner implements Owner {
       this.pubs.splice(at, 1);
       this.b.folders.delete(id);
     }
+    this.b.onWrite?.();
   }
 
   async listPrivate(): Promise<FileMeta[]> {
@@ -197,11 +245,14 @@ export class FakeOwner implements Owner {
     const id = cur?.meta.id ?? `fakepriv${String(++this.ids.n).padStart(6, '0')}`;
     const meta: FileMeta = { id, name, kind: fileKind(name), size: bytes.length, sha256: await sha256Hex(bytes), modified: this.b.now() };
     this.priv.set(id, { meta, bytes: copy(bytes) });
+    this.b.onWrite?.();
     return { ...meta };
   }
 }
 
-const DEMO: Record<string, [string, string, string][]> = {
+type DemoLink = [url: string, title: string, tags: string];
+
+const DEMO: Record<string, DemoLink[]> = {
   'fake-alice-folder': [
     ['https://www.gutenberg.org/', 'Project Gutenberg', 'books free'],
     ['https://archive.org/', 'Internet Archive', 'archive books'],
@@ -211,17 +262,71 @@ const DEMO: Record<string, [string, string, string][]> = {
     ['https://www.nethack.org/', 'NetHack', 'games'],
     ['https://www.dwarffortressgame.com/', 'Dwarf Fortress', 'games simulation'],
   ],
+  'fake-carol-folder': [
+    ['https://www.openstreetmap.org/', 'OpenStreetMap', 'maps free'],
+    ['https://brogue.dev/', 'Brogue', 'games roguelike'],
+  ],
 };
 
-/** A fake with two followable sources and some latency, for `?backend=fake`. */
-export async function demoBackend(): Promise<FakeBackend> {
+/** Bob's votes: one brings in a link nobody he follows holds, one buries Gutenberg under books. */
+const BOB_VOTES: [string, string, 1 | -1, string][] = [
+  ['https://www.lexaloffle.com/pico-8.php', 'games', 1, 'PICO-8'],
+  ['https://www.gutenberg.org/', 'books', -1, ''],
+];
+
+/** Carol publishes encrypted; her follow link carries this key. */
+export const DEMO_KEY = toBase64url(new Uint8Array(32).fill(7));
+
+/** A source with many small files, to show cold-start progress. */
+const BULK = 'fake-dave-folder';
+const BULK_FILES = 12;
+
+/** Follow links for the demo's sources, as the follows page offers them. */
+export const DEMO_FOLLOWS = [
+  'fake-alice-folder', 'fake-bob-folder', `fake-carol-folder.${DEMO_KEY}`, BULK,
+];
+
+export const DEMO_STORAGE_KEY = 'trove-net-fake';
+
+interface DemoKV { getItem(k: string): string | null; setItem(k: string, v: string): void }
+
+async function seed(b: FakeBackend): Promise<void> {
+  const t0 = Date.parse('2026-11-01T00:00:00Z');
+  const key = await importKey(DEMO_KEY);
+  for (const [folder, links] of Object.entries(DEMO)) {
+    const recs: Rec[] = links.map(([url, title, tags], i) =>
+      ({ type: 'link', id: `${folder}-${i}`, ts: t0 + i * 3_600_000, url, title, tags }));
+    if (folder === 'fake-bob-folder') {
+      BOB_VOTES.forEach(([url, tag, v, title], i) =>
+        recs.push({ type: 'vote', id: `${folder}-v${i}`, ts: t0 + i, url, tag, v, ...(title ? { title } : {}) }));
+    }
+    await b.addFile(folder, `snapshot-${stamp(t0)}.jsonl.gz`, await encodeOps(recs, folder === 'fake-carol-folder' ? key : undefined));
+  }
+  for (let i = 0; i < BULK_FILES; i++) {
+    const rec: LinkRec = { type: 'link', id: `${BULK}-${i}`, ts: t0 + i * 86_400_000, url: `https://example.com/dave/${i}`, title: `Dave's link ${i}`, tags: i % 2 ? 'misc' : 'misc games' };
+    await b.addFile(BULK, `ops-dave-${stamp(t0 + i * 86_400_000)}.jsonl.gz`, await encodeOps([rec]));
+  }
+}
+
+/** A fake with demo sources and some latency, for `?backend=fake`; with `kv`, its state survives reloads and is shared by tabs. */
+export async function demoBackend(kv?: DemoKV | null): Promise<FakeBackend> {
   const b = new FakeBackend();
   b.latencyMs = 150;
-  const t0 = Date.parse('2026-11-01T00:00:00Z');
-  for (const [folder, links] of Object.entries(DEMO)) {
-    const recs: LinkRec[] = links.map(([url, title, tags], i) =>
-      ({ type: 'link', id: `${folder}-${i}`, ts: t0 + i * 3_600_000, url, title, tags }));
-    await b.addFile(folder, `snapshot-${stamp(t0)}.jsonl.gz`, await encodeOps(recs));
+  let saved: FakeDump | null = null;
+  try { saved = JSON.parse(kv?.getItem(DEMO_STORAGE_KEY) ?? 'null'); } catch { /* reseed */ }
+  if (saved) b.restore(saved);
+  else await seed(b);
+  if (kv) {
+    b.onWrite = () => { try { kv.setItem(DEMO_STORAGE_KEY, JSON.stringify(b.dump())); } catch { /* storage full or blocked */ } };
+    b.onWrite();
   }
   return b;
+}
+
+/** Restore from `kv` without waiting, for tabs that must see the latest demo state (the add popup's writes). */
+export function reloadDemo(b: FakeBackend, kv: DemoKV): void {
+  try {
+    const saved = JSON.parse(kv.getItem(DEMO_STORAGE_KEY) ?? 'null') as FakeDump | null;
+    if (saved) b.restore(saved);
+  } catch { /* keep what we have */ }
 }
