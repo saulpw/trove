@@ -204,8 +204,6 @@ export class SyncEngine {
     return () => this.listeners.delete(fn);
   }
 
-  folded(): Folded { return this.current; }
-
   /** Follow exactly what `list` holds from now on, and fold its own records as `SELF`; null detaches. */
   use(list: FollowList | null): Promise<void> {
     this.unsubscribe?.();

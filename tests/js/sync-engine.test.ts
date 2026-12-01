@@ -8,7 +8,7 @@ import { liveEntries } from '../../src/net/core/fold';
 import type { Rec } from '../../src/net/core/records';
 import { BLOCKED_NOTICE, POLICY, SyncEngine, type SyncEvent, type SyncPolicy } from '../../src/net/sync';
 import { link, U } from './core-fixtures';
-import { TestClock } from './sync-clock';
+import { TestClock, foldOf } from './sync-clock';
 
 const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
@@ -29,9 +29,10 @@ function setup(policy: Partial<SyncPolicy> = {}, reuse?: { store: ReturnType<typ
     },
   };
   const engine = new SyncEngine({ backend, cache, clock, policy: { ...POLICY, emitDelayMs: 0, ...policy } });
+  const folded = foldOf(engine);
   const events: SyncEvent[] = [];
   engine.subscribe(e => events.push(e));
-  const urls = () => [...engine.folded().entries.keys()].filter(u => liveEntries(engine.folded(), u).length).sort();
+  const urls = () => [...folded().entries.keys()].filter(u => liveEntries(folded(), u).length).sort();
   const reads = () => b.calls.filter(c => c.op === 'read').map(c => c.target);
   const put = async (folder: string, name: string, recs: Rec[], modified = clock.t, key?: CryptoKey) =>
     b.addFile(folder, name, await encodeOps(recs, key), modified);

@@ -104,10 +104,3 @@ export function liveEntries(f: Folded, url: string): Entry[] {
   const m = f.entries.get(url);
   return m ? [...m.values()].filter(e => !e.deleted) : [];
 }
-
-/** Every entry ever seen, including deleted ones: the archive view. */
-export function archiveEntries(f: Folded): Entry[] {
-  const out: Entry[] = [];
-  for (const m of f.entries.values()) out.push(...m.values());
-  return out;
-}

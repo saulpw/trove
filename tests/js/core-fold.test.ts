@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { archiveEntries, fold, liveEntries } from '../../src/net/core/fold';
+import { fold, liveEntries } from '../../src/net/core/fold';
 import { scoreOf, view } from '../../src/net/core/score';
 import { aliasResolver, suggestAliases } from '../../src/net/core/aliases';
 import { alias, del, link, meta, save, src, U, vote } from './core-fixtures';
@@ -44,7 +44,7 @@ test('delete hides from live view only; later re-add restores; older delete is i
   let f = fold([src('alice', [link('a', 'games', 10), del('a', 20)])]);
   assert.deepEqual(liveEntries(f, U('a')), []);
   assert.deepEqual(urls(view(f, [])), []);
-  assert.deepEqual(archiveEntries(f).map(e => [e.url, e.deleted]), [[U('a'), true]]);
+  assert.deepEqual([...f.entries.get(U('a'))!.values()].map(e => e.deleted), [true]);
 
   f = fold([src('alice', [link('a', 'games', 10), del('a', 20), link('a', 'retro', 30)])]);
   assert.equal(liveEntries(f, U('a'))[0].rec.tags, 'retro');
@@ -124,11 +124,6 @@ test('title: newest live link, then meta, then vote title, then url', () => {
   f = fold([src('alice', [link('a', '', 10, { thumb: 'https://img.example/t.png' })]), src('bob', [{ ...meta('a', 'm', 5), desc: 'meta desc' }])]);
   const [a] = view(f, []);
   assert.deepEqual([a.title, a.desc, a.thumb], ['a', 'meta desc', 'https://img.example/t.png']);
-});
-
-test('myVote reports the viewer vote on the first filter tag', () => {
-  const f = fold([src('me', [vote('a', 'games', -1, 10)]), src('alice', [link('a', 'games', 5)])]);
-  assert.equal(view(f, ['games'], { self: 'me' })[0].myVote, -1);
 });
 
 test('aliases expand one level; author data unchanged', () => {

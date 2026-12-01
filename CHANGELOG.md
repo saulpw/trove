@@ -2,6 +2,8 @@
 
 ## 2026-12-01
 
+- `make build` no longer builds the Drive probe page; `make probe-run` builds it itself.  Removed unused code: `archiveEntries`, `ScoredLink.myVote`, `DriveBackend.budgetState()`, `SyncEngine.folded()` (tests read the fold from `subscribe()`).
+
 - Security review fixes for the networked app.  "save" no longer publishes the followed source's folder ID (which is that trove's read key) or full URL: a save's `via` now says `drive` or the plain URL's origin.  `?backend=fake` keeps its own localStorage keys, so opening a demo link can no longer move a signed-out user's real follows into the demo or mark their ratings as imported.
 
 - The networked app's Content-Security-Policy moved from a meta tag to a Netlify header on `/net/*`: `default-src 'none'`, scripts from the site and Google sign-in only, no inline script or style, `base-uri 'none'`, `object-src 'none'`, `frame-ancestors 'none'`.  `connect-src` names Google's API, OAuth, and sign-in hosts plus `https:`, because a plain-URL follow can be any HTTPS host.  New draft privacy policy (`/net/privacy`) and terms (`/net/terms`) for the networked app, linked from its footer and the help page.  `make test-net-ui` serves netlify.toml's own headers and rewrites, so the header it checks is the one Netlify sends.

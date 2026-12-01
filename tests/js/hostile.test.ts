@@ -20,7 +20,7 @@ import { storage } from '../../src/net/session';
 import { SyncEngine, POLICY } from '../../src/net/sync';
 import { fakeDriveFetch, KEY, newDrive, sharedFolder } from './backend-fakedrive';
 import { link, src, U } from './core-fixtures';
-import { TestClock } from './sync-clock';
+import { TestClock, foldOf } from './sync-clock';
 
 const NOW = Date.UTC(2026, 11, 1);
 const enc = (s: string) => new TextEncoder().encode(s);
@@ -90,7 +90,7 @@ test('a huge Drive file is refused from its listed size before any download; a l
   const [f] = await drive.listSource(srcT);
   await assert.rejects(drive.readFile(srcT, f), code('toolarge'));
   assert.equal(d.keyReads.length, 0);
-  assert.equal(drive.budgetState().keyLeft, RATE.keyPerWindow, 'no budget spent');
+  assert.equal(drive.budget.state().keyLeft, RATE.keyPerWindow, 'no budget spent');
   await assert.rejects(drive.readFile(srcT, { ...f, size: 10 }), code('toolarge'));
 });
 
@@ -138,6 +138,7 @@ test('a source past the file, byte, or record limits fails its listing or its fi
   const clock = new TestClock(NOW);
   const b = new FakeBackend({ now: clock.now, sleep: clock.sleep });
   const engine = new SyncEngine({ backend: b, cache: new Cache(memoryStore()), clock, policy: { ...POLICY, emitDelayMs: 0 } });
+  const folded = foldOf(engine);
   await b.addFile('good', 'ops-a-1.jsonl.gz', await encodeOps([link('good', 'x', NOW - 1)]));
   for (let i = 0; i < 3; i++) await b.addFile('wide', `ops-a-${i}.jsonl.gz`, await encodeOps([link(`w${i}`, 'x', NOW - 1)]));
   for (let i = 0; i < 2; i++) {
@@ -151,7 +152,7 @@ test('a source past the file, byte, or record limits fails its listing or its fi
   const st = new Map(engine.status().sources.map(s => [s.id, s]));
   assert.equal(st.get('drive:wide')!.lastError?.code, 'toolarge');
   assert.equal(st.get('drive:heavy')!.unreadable, 1, 'the second file would pass the record cap');
-  const urls = [...engine.folded().entries.keys()];
+  const urls = [...folded().entries.keys()];
   assert.ok(urls.includes(U('good')));
   assert.ok(!urls.some(u => u.includes('/w')));
   engine.stop();

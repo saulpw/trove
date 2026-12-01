@@ -11,7 +11,7 @@ import { LIMITS, type Rec } from '../../src/net/core/records';
 import { sourceId, type FollowTarget } from '../../src/net/core/share';
 import { POLICY, SyncEngine } from '../../src/net/sync';
 import { del, link, U } from './core-fixtures';
-import { TestClock } from './sync-clock';
+import { TestClock, foldOf } from './sync-clock';
 
 const t0 = Date.UTC(2026, 10, 30);
 const VANISH_MS = POLICY.vanishAfterMs;
@@ -29,14 +29,15 @@ function world() {
 
   async function device(name: string, targets: FollowTarget[]) {
     const engine = new SyncEngine({ backend: b, cache: new Cache(memoryStore()), clock, policy: { ...POLICY, emitDelayMs: 0 } });
+    const folded = foldOf(engine);
     const follows = targets.map(target => ({ source: sourceId(target), target }));
     const list = { follows: () => follows, subscribe: () => () => {} };
     const archive = new Archive(owner(), name, clock.now);
     await engine.start();
-    const urls = () => [...engine.folded().entries.keys()].filter(u => liveEntries(engine.folded(), u).length).sort();
+    const urls = () => [...folded().entries.keys()].filter(u => liveEntries(folded(), u).length).sort();
     const view = () => {
       const vanished = new Set(engine.status().sources.filter(s => s.vanished).map(s => s.id));
-      const links = archiveLinks(archiveFold(engine.dump(), archive.extras()), engine.folded(), vanished, []);
+      const links = archiveLinks(archiveFold(engine.dump(), archive.extras()), folded(), vanished, []);
       return Object.fromEntries(links.map(l => [l.url, l.gone ?? 'live']));
     };
     return { engine, archive, follows, list, urls, view };

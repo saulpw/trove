@@ -17,7 +17,6 @@ export interface ScoredLink extends Tally {
   via: string[];
   /** newest ts among live entries and upvotes */
   ts: number;
-  myVote?: Vote;
 }
 
 export interface ViewOptions { expand?: Expand; self?: string }
@@ -130,8 +129,6 @@ export function view(f: Folded, filter: readonly string[], opts: ViewOptions = {
     if (desc) link.desc = desc;
     const thumb = newest(links, r => r.thumb)?.thumb ?? newest(metas, r => r.thumb)?.thumb;
     if (thumb) link.thumb = thumb;
-    const mine = opts.self === undefined ? undefined : s.votes.get(opts.self)?.get(tags[0]);
-    if (mine) link.myVote = mine.v;
     out.push(link);
   }
   return out.sort((a, b) => b.score - a.score || (a.url < b.url ? -1 : a.url > b.url ? 1 : 0));

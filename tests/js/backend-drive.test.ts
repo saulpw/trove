@@ -65,7 +65,7 @@ test('reads go by key only, verified against the listing; listing is never count
   assert.equal(d.keyReads.length, 3);
   assert.ok(d.requests.every(r => r.url.host === 'www.googleapis.com' && !r.auth));
   await drive.listSource(SRC);
-  assert.equal(drive.budgetState().keyLeft, RATE.keyPerWindow - 3);
+  assert.equal(drive.budget.state().keyLeft, RATE.keyPerWindow - 3);
 });
 
 test('key budget: keyPerWindow reads per window, then throttled with the wait until a slot frees', async () => {
@@ -77,7 +77,7 @@ test('key budget: keyPerWindow reads per window, then throttled with the wait un
   await drive.readFile(SRC, files[1]);
   await assert.rejects(drive.readFile(SRC, files[2]), (e: BackendError) => e.code === 'throttled' && e.retryAfterMs === 50_000);
   assert.equal(d.keyReads.length, 2, 'a throttled read sends nothing');
-  assert.deepEqual(drive.budgetState(), { keyLeft: 0, nextKeyAt: clock.t + 50_000, blocked: false, blockedUntil: 0 });
+  assert.deepEqual(drive.budget.state(), { keyLeft: 0, nextKeyAt: clock.t + 50_000, blocked: false, blockedUntil: 0 });
   clock.t += 50_000;
   await drive.readFile(SRC, files[2]);
 });
@@ -121,12 +121,12 @@ test("a block: blockBackoffMs with no reads, then one probe every probeIntervalM
   await assert.rejects(drive.readFile(SRC, files[1]), (e: BackendError) => e.code === 'blocked' && e.retryAfterMs === rate.probeIntervalMs,
     'one probe at a time');
   await assert.rejects(probe, (e: BackendError) => e.code === 'blocked' && e.retryAfterMs === rate.probeIntervalMs);
-  assert.deepEqual(drive.budgetState(), { keyLeft: 0, nextKeyAt: clock.t + rate.probeIntervalMs, blocked: true, blockedUntil: clock.t + rate.probeIntervalMs });
+  assert.deepEqual(drive.budget.state(), { keyLeft: 0, nextKeyAt: clock.t + rate.probeIntervalMs, blocked: true, blockedUntil: clock.t + rate.probeIntervalMs });
 
   d.sorry = false;
   clock.t += rate.probeIntervalMs;
   await drive.readFile(SRC, files[0]);
-  assert.equal(drive.budgetState().blocked, false);
+  assert.equal(drive.budget.state().blocked, false);
   await drive.readFile(SRC, files[1]);
   await assert.rejects(drive.readFile(SRC, files[2]), errCode('throttled'), 'the failed probe, the good one, and one more fill the reduced window');
   clock.t += rate.windowMs;
@@ -141,14 +141,14 @@ test('a key read with no response is a block only when a metadata call still ans
   const files = await drive.listSource(SRC);
   d.offline = true;
   await assert.rejects(drive.readFile(SRC, files[0]), errCode('network'));
-  assert.equal(drive.budgetState().blocked, false);
+  assert.equal(drive.budget.state().blocked, false);
   d.offline = false;
   d.sorryNoCors = true;
   await assert.rejects(drive.readFile(SRC, files[1]), (e: BackendError) => e.code === 'blocked' && e.retryAfterMs === rate.blockBackoffMs);
   const meta = d.requests.at(-1)!.url;
   assert.equal(meta.searchParams.get('fields'), 'id');
   assert.equal(meta.searchParams.get('alt'), null);
-  assert.equal(drive.budgetState().blocked, true);
+  assert.equal(drive.budget.state().blocked, true);
 });
 
 test('key read whose bytes differ from the listed checksum, or with no checksum listed, is a checksum error and no block', async () => {
@@ -158,7 +158,7 @@ test('key read whose bytes differ from the listed checksum, or with no checksum 
   d.files.set(f.id, bytes('tampered'));
   await assert.rejects(drive.readFile(SRC, f), errCode('checksum'));
   await assert.rejects(drive.readFile(SRC, { ...g, sha256: undefined }), errCode('checksum'));
-  assert.equal(drive.budgetState().blocked, false);
+  assert.equal(drive.budget.state().blocked, false);
 });
 
 test('connect makes trove/published once, shares it anyone-with-link once, and the folder lists by key', async () => {

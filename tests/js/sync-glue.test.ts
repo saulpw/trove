@@ -10,7 +10,7 @@ import { OwnTrove } from '../../src/net/own';
 import { POLICY, SELF, SyncEngine } from '../../src/net/sync';
 import { link, U } from './core-fixtures';
 import { memKV } from './own-helpers';
-import { TestClock } from './sync-clock';
+import { TestClock, foldOf } from './sync-clock';
 
 const t0 = Date.UTC(2026, 10, 30);
 const drive = (folderId: string, key?: string) => (key ? { kind: 'drive', folderId, key } as const : { kind: 'drive', folderId } as const);
@@ -18,12 +18,13 @@ const drive = (folderId: string, key?: string) => (key ? { kind: 'drive', folder
 async function setup(store = memoryStore(), clock = new TestClock(), b?: FakeBackend) {
   b ??= new FakeBackend({ now: clock.now, sleep: clock.sleep });
   const engine = new SyncEngine({ backend: b, cache: new Cache(store), clock, policy: { ...POLICY, emitDelayMs: 0 } });
+  const folded = foldOf(engine);
   const put = async (folder: string, name: string, recs: Rec[], key?: CryptoKey) =>
     b.addFile(folder, name, await encodeOps(recs, key), clock.t);
-  const authors = (url: string) => liveEntries(engine.folded(), url).map(e => e.author).sort();
-  const urls = () => [...engine.folded().entries.keys()].filter(u => liveEntries(engine.folded(), u).length).sort();
+  const authors = (url: string) => liveEntries(folded(), url).map(e => e.author).sort();
+  const urls = () => [...folded().entries.keys()].filter(u => liveEntries(folded(), u).length).sort();
   const reads = () => b.calls.filter(c => c.op === 'read' || c.op === 'readown').map(c => c.target);
-  return { clock, b, store, engine, put, authors, urls, reads };
+  return { clock, b, store, engine, folded, put, authors, urls, reads };
 }
 
 async function ownOf(b: FakeBackend, clock: TestClock): Promise<OwnTrove> {
@@ -32,7 +33,7 @@ async function ownOf(b: FakeBackend, clock: TestClock): Promise<OwnTrove> {
 }
 
 test('own records fold as author self from memory, and follows come from the own trove', async () => {
-  const { clock, b, engine, put, authors, reads } = await setup();
+  const { clock, b, engine, folded, put, authors, reads } = await setup();
   await put('folder-alpha', 'ops-d-1.jsonl.gz', [link('a', 'games', t0)]);
   const own = await ownOf(b, clock);
   own.addLink({ url: U('mine'), title: 'mine', tags: 'books' });
@@ -48,7 +49,7 @@ test('own records fold as author self from memory, and follows come from the own
   own.vote(U('a'), 'games', 1);
   await clock.advance(10);
   assert.deepEqual(authors(U('a')), ['drive:folder-alpha', SELF], 'an own write re-folds');
-  assert.equal(engine.folded().votes.get(U('a'))?.get(SELF)?.get('games')?.v, 1);
+  assert.equal(folded().votes.get(U('a'))?.get(SELF)?.get('games')?.v, 1);
   assert.equal(reads().length, readsBefore, 'own records never download');
 
   own.unfollow(drive('folder-alpha'));

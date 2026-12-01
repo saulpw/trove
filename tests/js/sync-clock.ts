@@ -1,4 +1,5 @@
-import type { Clock } from '../../src/net/sync';
+import { fold, type Folded } from '../../src/net/core/fold';
+import type { Clock, SyncEngine } from '../../src/net/sync';
 
 /** Real macrotask turns, so gzip and WebCrypto work on the libuv threadpool can land between timer steps. */
 export const settle = async (): Promise<void> => {
@@ -41,4 +42,11 @@ export class TestClock implements Clock {
     this.t = end;
     await settle();
   }
+}
+
+/** The engine's latest fold, as its subscribers see it. */
+export function foldOf(engine: SyncEngine): () => Folded {
+  let current = fold([]);
+  engine.subscribe(e => { if (e.type === 'fold') current = e.folded; });
+  return () => current;
 }

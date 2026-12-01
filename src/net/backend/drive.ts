@@ -1,7 +1,7 @@
 import { LIMITS } from '../core/records';
 import type { FollowTarget } from '../core/share';
 import type { AppConfig, TokenSource } from './google';
-import { KeyBudget, RATE, type BudgetState, type BudgetStore, type RateConfig } from './rate';
+import { KeyBudget, RATE, type BudgetStore, type RateConfig } from './rate';
 import {
   BackendError, fileKind, readCapped, sha256Hex, stamp,
   type Account, type Backend, type Bytes, type FileMeta, type Held, type Owner,
@@ -95,8 +95,6 @@ export class DriveBackend implements Backend {
     if (!driveKey) throw new BackendError('auth', 'no Drive API key configured');
     return driveKey;
   }
-
-  budgetState(): BudgetState { return this.budget.state(); }
 
   async listSource(src: FollowTarget): Promise<FileMeta[]> {
     if (src.kind !== 'drive') throw new BackendError('http', `not a Drive source: ${src.kind}`);
