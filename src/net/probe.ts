@@ -196,6 +196,7 @@ async function listFolder(signal: AbortSignal): Promise<boolean> {
     pageToken = page.nextPageToken ?? '';
   } while (pageToken && !signal.aborted);
   files = found.filter(f => f.name !== 'manifest.json' && f.mimeType !== 'application/vnd.google-apps.folder');
+  if (!files.length) { setStatus(`Listed ${found.length} entries; no files to probe.`); return false; }
   const unmatched = manifest.size ? files.filter(f => !manifest.has(f.name)).length : 0;
   const withSha = files.filter(f => f.sha256Checksum).length;
   setStatus(`Listed ${found.length} entries in ${run.requests} page(s); ${files.length} files to probe, ` +
@@ -214,7 +215,7 @@ async function downloadAll(mode: 'key' | 'usercontent' | 'paced', signal: AbortS
   const run = newRun(mode);
   const delay = 1000 * (mode === 'paced' ? num('paceinterval') : num('burstdelay'));
   const stopAfter = num('stopafter') || 3;
-  const todo = files.slice(0, num('max') || files.length);
+  const todo = files.slice(0, num(mode === 'paced' ? 'pacedmax' : 'max') || files.length);
   let failures = 0;
   for (const [i, f] of todo.entries()) {
     if (signal.aborted) break;
@@ -242,11 +243,28 @@ async function watchRecovery(signal: AbortSignal) {
   }
 }
 
+async function runAll(signal: AbortSignal) {
+  const steps: [string, (s: AbortSignal) => Promise<unknown>][] = [
+    ['list', listFolder],
+    ['usercontent', s => downloadAll('usercontent', s)],
+    ['key burst', s => downloadAll('key', s)],
+    ['usercontent during key block', s => downloadAll('usercontent', s)],
+    ['key recovery watch', watchRecovery],
+    ['key paced', s => downloadAll('paced', s)],
+  ];
+  files = [];
+  for (const [name, step] of steps) {
+    if (signal.aborted) break;
+    if (await step(signal) === false) throw new Error(`step ${name} failed: ${$('status').textContent}`);
+  }
+  setStatus(signal.aborted ? 'Run all: stopped.' : `Run all: done, ${requests.length} requests.`);
+}
+
 function results() {
   return {
     probe: 'dtrove-probe v1', savedAt: new Date().toISOString(), origin: location.origin,
     userAgent: navigator.userAgent, folder: input('folder').value.trim(),
-    settings: Object.fromEntries(['pagesize', 'burstdelay', 'paceinterval', 'max', 'stopafter', 'watchinterval']
+    settings: Object.fromEntries(['pagesize', 'burstdelay', 'paceinterval', 'max', 'pacedmax', 'stopafter', 'watchinterval']
       .map(id => [id, num(id)])),
     manifestFiles: manifest.size, listedFiles: files.length,
     driveSha256: files.filter(f => f.sha256Checksum).length, runs, requests,
@@ -267,8 +285,14 @@ function exclusive(task: (signal: AbortSignal) => Promise<unknown>) {
     if (busy) { setStatus('A run is in progress; press Stop first.'); return; }
     busy = true;
     abort = new AbortController();
-    try { await task(abort.signal); } catch (e) { setStatus(`Error: ${(e as Error).message}`); }
-    finally { busy = false; }
+    document.documentElement.dataset.probe = 'running';
+    try {
+      await task(abort.signal);
+      document.documentElement.dataset.probe = 'done';
+    } catch (e) {
+      setStatus(`Error: ${(e as Error).message}`);
+      document.documentElement.dataset.probe = 'error';
+    } finally { busy = false; }
   };
 }
 
@@ -285,6 +309,7 @@ async function loadManifest() {
 }
 
 if (!crypto.subtle) setStatus('Needs a secure context (https or localhost) for SHA-256.');
+Object.assign(window, { probeResults: results });
 remember('folder');
 remember('key');
 input('manifest').addEventListener('change', loadManifest);
@@ -294,6 +319,7 @@ $('run-key').addEventListener('click', exclusive(s => downloadAll('key', s)));
 $('run-uc').addEventListener('click', exclusive(s => downloadAll('usercontent', s)));
 $('run-paced').addEventListener('click', exclusive(s => downloadAll('paced', s)));
 $('run-watch').addEventListener('click', exclusive(watchRecovery));
+$('run-all').addEventListener('click', exclusive(runAll));
 $('stop').addEventListener('click', () => abort.abort());
 $('save').addEventListener('click', save);
 $('clear').addEventListener('click', () => {

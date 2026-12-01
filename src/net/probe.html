@@ -39,9 +39,11 @@ the usercontent host, and by paced key reads.  Runbook:
   <legend>Run</legend>
   <label>Delay between requests, burst (s) <input id="burstdelay" type="number" min="0" step="0.1" value="0"></label>
   <label>Paced interval (s) <input id="paceinterval" type="number" min="1" value="20"></label>
-  <label>Max files per run <input id="max" type="number" min="1" value="300"></label>
+  <label>Max files per burst <input id="max" type="number" min="1" value="300"></label>
+  <label>Max files paced <input id="pacedmax" type="number" min="1" value="60"></label>
   <label>Stop after consecutive failures <input id="stopafter" type="number" min="1" value="3"></label>
   <label>Recovery watch interval (min) <input id="watchinterval" type="number" min="1" value="5"></label><br>
+  <button id="run-all">Run all in order</button>
   <button id="run-key">Key burst (alt=media)</button>
   <button id="run-uc">Usercontent burst</button>
   <button id="run-paced">Key paced</button>

@@ -19,6 +19,7 @@ A simple static website to share lists of links at a public mnemonic url.  e.g. 
   - `bookmarklet.ts` - Bookmarklet widget TypeScript (IIFE injected on external pages)
   - `autocomplete.ts` - Shared tag autocomplete logic (used by bookmarklet)
   - `text.d.ts` - TypeScript declaration for .txt imports (esbuild text loader)
+  - `net/probe.html`, `net/probe.ts` - Throwaway dtrove Drive download probe (phase 0), built to `_build/net/`.  `data-probe` on `<html>` (`running`/`done`/`error`) and `window.probeResults()` are the automation hooks.
 - `scripts/` - Python CLI tools and utilities
   - `trove_utils.py` - Shared utilities. `load_trove()`, `save_trove()`, `create_link_entry()`
   - `add_link.py` - CLI to add links to trove-log.jsonl (auto-fetches title, triggers archive.org, commits)
@@ -32,6 +33,8 @@ A simple static website to share lists of links at a public mnemonic url.  e.g. 
   - `generate_tags.py` - Build tags.jsonl from trove-log.jsonl
   - `normalize_tags.py` - Normalize tags according to TAGS.md conventions
   - `autotag.py` - Auto-tag untagged links using AI
+  - `gen_probe_fixture.py` - Writes the dtrove probe fixture (300 ~20 KB JSONL/gzip/binary files + `manifest.json`); `make probe-fixture PROBE_FIXTURE=<dir>`
+  - `probe_run.py` - Unattended probe run: serves `_build` on localhost:8888, drives headless Chromium, reads the key from `.meta/secrets/dtrove-drive-key`, saves `.meta/spikes/dtrove-probe-results-<date>.json`; `make probe-run FOLDER=<id>`
 - `tests/` - Python tests and test fixtures
   - `test_compact_trove.py` - Tests for compact_trove.py (strip, merge, health check, archive)
   - `test_dedup_trove.py` - Tests for dedup_trove.py
@@ -40,7 +43,7 @@ A simple static website to share lists of links at a public mnemonic url.  e.g. 
   - `js/` - Frontend TypeScript tests (`node --test`, bundled by esbuild). `domstub.ts` stubs `localStorage`/`document`/`window.location` so `src/frontend.ts` module init runs headless; import it first in every test file.
 - `.links/` - Persistent git worktree for the orphan `links` branch. Contains `trove-log.jsonl` (append-only operation log in JSONL format). Tags are space-separated strings (e.g., `"tags": "games retro"`), not JSON arrays. Use `make push-links MSG="..."` to commit. Processed at build time into `trove.jsonl` (deduplicated links) and `tags.jsonl` (tag list with descriptions).
 - `.meta/` - Persistent git worktree for the orphan `meta` branch. Contains `TODO.md` and project planning files that don't belong in the code branch.
-- `Makefile` - Targets: `setup`, `setup-worktrees`, `serve`, `add`, `build`, `typecheck`, `test`, `test-js`, `compact`, `compact-fast`, `import`, `process-issues`, `process-local`, `add-user`, `remove-user`, `list-users`, `tags`, `autotag`
+- `Makefile` - Targets: `setup`, `setup-worktrees`, `serve`, `add`, `build`, `typecheck`, `test`, `test-js`, `compact`, `compact-fast`, `import`, `process-issues`, `process-local`, `add-user`, `remove-user`, `list-users`, `tags`, `autotag`, `probe-fixture`, `probe-run`
 - `tsconfig.json` - TypeScript config (strict, noEmit — type checking only)
 - `package.json` - devDependencies: esbuild (bundler), typescript (type checker)
 - `netlify.toml` - Netlify config (SPA fallback routing)
