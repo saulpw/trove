@@ -1,6 +1,6 @@
 BUILDDIR := _build
 
-.PHONY: setup setup-worktrees serve add build typecheck test test-js test-csp dedup compact compact-fast extract-inbox import process-issues process-local fill-titles add-user remove-user list-users web-extract web-import pull-links push-links tags create-build-hook normalize-tags autotag rewrite-amazon probe-fixture
+.PHONY: setup setup-worktrees serve add build typecheck test test-js test-csp dedup compact compact-fast extract-inbox import process-issues process-local fill-titles add-user remove-user list-users web-extract web-import pull-links push-links tags create-build-hook normalize-tags autotag rewrite-amazon probe-fixture probe-run
 
 COUNT ?= 1
 
@@ -60,6 +60,11 @@ build: pull-links tags
 PROBE_FIXTURE ?= ${BUILDDIR}/probe-fixture
 probe-fixture:
 	python3 scripts/gen_probe_fixture.py ${PROBE_FIXTURE}
+
+# Run the dtrove Drive probe unattended in headless Chromium: make probe-run FOLDER=<drive folder id>
+probe-run: build
+	@test -n "${FOLDER}" || { echo "usage: make probe-run FOLDER=<drive folder id>"; exit 1; }
+	${PLAYWRIGHT_PY} scripts/probe_run.py ${FOLDER}
 
 # Type check TypeScript (no output)
 typecheck:
