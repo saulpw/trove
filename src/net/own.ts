@@ -1,0 +1,426 @@
+import { CodecError, decodeOps, encodeOps, exportKey, generateKey, importKey } from './core/codec';
+import {
+  checkRecord, LIMITS, newOpId,
+  type AliasRec, type DeleteRec, type LinkRec, type MetaRec, type Rec, type SaveRec, type Vote, type VoteRec,
+} from './core/records';
+import { formatFollow, parseFollow, sourceId, type FollowTarget } from './core/share';
+import { toBase64url } from './core/b64';
+import { BackendError, stamp, type Account, type Bytes, type FileMeta, type Owner, type Reader } from './backend/types';
+
+const DEVICE_KEY = 'trove-net-device';
+const ID_RE = /^[A-Za-z0-9_-]{8,64}$/;
+const PUBLISHED = 'published';
+
+export const COMPACT_AT = { files: 50, bytes: 512 * 1024 };
+export const DEBOUNCE_MS = 2000;
+
+/** The slice of `localStorage` the device ID needs. */
+export interface KV { getItem(key: string): string | null; setItem(key: string, value: string): void }
+
+const browserStorage = (): KV | null => {
+  try { return globalThis.localStorage ?? null; } catch { return null; }
+};
+
+/** This browser's stable device ID; a fresh one per session when storage is unavailable. */
+export function deviceId(kv: KV | null = browserStorage()): string {
+  try {
+    const have = kv?.getItem(DEVICE_KEY);
+    if (have && ID_RE.test(have)) return have;
+  } catch { /* storage blocked */ }
+  const id = toBase64url(crypto.getRandomValues(new Uint8Array(9)));
+  try { kv?.setItem(DEVICE_KEY, id); } catch { /* storage blocked */ }
+  return id;
+}
+
+export type Json = null | boolean | number | string | Json[] | { [k: string]: Json };
+
+/** `src` is a `#follow=` fragment, so the key rides along and `parseFollow` validates it. */
+export interface FollowRec { type: 'follow'; id: string; ts: number; src: string; v: 1 | 0 }
+export interface SettingRec { type: 'setting'; id: string; ts: number; name: string; value: Json }
+export type PrivRec = FollowRec | SettingRec;
+
+export interface Follow { source: string; target: FollowTarget; since: number }
+
+interface Stamped { id: string; ts: number }
+
+const newer = (a: Stamped, b: Stamped): boolean =>
+  a.ts !== b.ts ? a.ts > b.ts : a.id !== b.id ? a.id > b.id : JSON.stringify(a) > JSON.stringify(b);
+
+function latestBy<R extends Stamped>(recs: Iterable<R>, key: (r: R) => string): Map<string, R> {
+  const out = new Map<string, R>();
+  for (const r of recs) {
+    const k = key(r);
+    const cur = out.get(k);
+    if (!cur || newer(r, cur)) out.set(k, r);
+  }
+  return out;
+}
+
+export function checkPrivate(raw: unknown): PrivRec | null {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const r = raw as Record<string, unknown>;
+  if (typeof r.id !== 'string' || !ID_RE.test(r.id) || typeof r.ts !== 'number' || !Number.isSafeInteger(r.ts) || r.ts < 0) return null;
+  if (r.type === 'follow') {
+    const t = typeof r.src === 'string' ? parseFollow(r.src) : null;
+    return t && (r.v === 1 || r.v === 0) ? { type: 'follow', id: r.id, ts: r.ts, src: formatFollow(t, ''), v: r.v } : null;
+  }
+  if (r.type === 'setting' && typeof r.name === 'string' && r.name && r.name.length <= LIMITS.tag && r.value !== undefined) {
+    return { type: 'setting', id: r.id, ts: r.ts, name: r.name, value: r.value as Json };
+  }
+  return null;
+}
+
+const privKey = (r: PrivRec): string => {
+  if (r.type === 'setting') return `s ${r.name}`;
+  const t = parseFollow(r.src);
+  return `f ${t ? sourceId(t) : r.src}`;
+};
+
+/** Latest follow per source and latest setting per name; what a private snapshot keeps. */
+export function foldPrivate(recs: Iterable<PrivRec>): { follows: Follow[]; settings: Map<string, Json> } {
+  const follows: Follow[] = [];
+  const settings = new Map<string, Json>();
+  for (const r of latestBy(recs, privKey).values()) {
+    if (r.type === 'setting') settings.set(r.name, r.value);
+    else if (r.v === 1) {
+      const target = parseFollow(r.src);
+      if (target) follows.push({ source: sourceId(target), target, since: r.ts });
+    }
+  }
+  follows.sort((a, b) => a.since - b.since || a.source.localeCompare(b.source));
+  return { follows, settings };
+}
+
+const pubKey = (r: Rec): string => {
+  switch (r.type) {
+    case 'link': case 'save': return `e ${r.url}`;
+    case 'delete': return `d ${r.url}`;
+    case 'vote': return `v ${r.url} ${r.tag}`;
+    case 'alias': return `a ${r.from}`;
+    case 'meta': return `m ${r.url}`;
+  }
+};
+
+/** Records that fold to the same state for one author: superseded ones dropped, deletes kept unless re-added. */
+export function compactRecords(recs: Iterable<Rec>): Rec[] {
+  const latest = latestBy(recs, pubKey);
+  return [...latest.values()].filter(r => {
+    if (r.type !== 'delete') return true;
+    const entry = latest.get(`e ${r.url}`);
+    return !entry || newer(r, entry);
+  });
+}
+
+async function gzipText(text: string): Promise<Bytes> {
+  return new Uint8Array(await new Response(new Blob([text]).stream().pipeThrough(new CompressionStream('gzip'))).arrayBuffer());
+}
+
+async function decodePrivate(bytes: Bytes): Promise<PrivRec[]> {
+  if (bytes.length > LIMITS.compressedBytes) throw new CodecError('toolarge', 'private file too large');
+  let text: string;
+  try {
+    text = await new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'))).text();
+  } catch {
+    throw new CodecError('format', 'bad gzip data');
+  }
+  const out: PrivRec[] = [];
+  for (const line of text.split('\n').slice(0, LIMITS.records)) {
+    if (!line.trim() || line.length > LIMITS.line) continue;
+    try {
+      const r = checkPrivate(JSON.parse(line));
+      if (r) out.push(r);
+    } catch { /* bad line */ }
+  }
+  return out;
+}
+
+const encodePrivate = (recs: readonly PrivRec[]): Promise<Bytes> =>
+  gzipText(recs.map(r => JSON.stringify(r)).join('\n') + '\n');
+
+/** One place op files live: the public folder or appDataFolder. */
+interface Space<R> {
+  list(): Promise<FileMeta[]>;
+  read(f: FileMeta): Promise<Bytes>;
+  append(bytes: Bytes): Promise<FileMeta>;
+  snapshot(bytes: Bytes): Promise<FileMeta>;
+  trash(id: string): Promise<void>;
+  encode(recs: R[]): Promise<Bytes>;
+  decode(bytes: Bytes): Promise<R[]>;
+  compact(recs: Iterable<R>): R[];
+}
+
+const isGone = (e: unknown): boolean => e instanceof BackendError && e.code === 'notfound';
+
+/** Records merged by op ID from every file in a space, plus this device's unwritten ones. */
+class OpLog<R extends Stamped> {
+  readonly recs = new Map<string, R>();
+  readonly unreadable = new Set<string>();
+  pending: R[] = [];
+  private files = new Map<string, R[]>();
+
+  constructor(private space: Space<R>, private limits: { files: number; bytes: number }) {}
+
+  add(r: R): void {
+    this.recs.set(r.id, r);
+    this.pending.push(r);
+  }
+
+  /** A listed file that 404s was compacted away after listing; the relist shows its snapshot. */
+  async load(listed?: FileMeta[]): Promise<FileMeta[]> {
+    for (let tries = 0; ; tries++) {
+      listed ??= (await this.space.list()).filter(f => f.kind !== 'other');
+      let gone = false;
+      for (const f of listed) {
+        if (this.files.has(f.id) || this.unreadable.has(f.id)) continue;
+        try {
+          const recs = await this.space.decode(await this.space.read(f));
+          this.files.set(f.id, recs);
+          for (const r of recs) this.recs.set(r.id, r);
+        } catch (e) {
+          if (isGone(e)) gone = true;
+          else if (e instanceof CodecError) this.unreadable.add(f.id);
+          else throw e;
+        }
+      }
+      if (!gone || tries >= 2) return listed;
+      listed = undefined;
+    }
+  }
+
+  async flush(): Promise<void> {
+    if (!this.pending.length) return;
+    const batch = this.pending.splice(0);
+    try {
+      const f = await this.space.append(await this.space.encode(batch));
+      this.files.set(f.id, batch);
+    } catch (e) {
+      this.pending.unshift(...batch);
+      throw e;
+    }
+  }
+
+  /** Snapshot first, then trash what it covers: a crash between leaves duplicates, never gaps. */
+  async compact(force = false): Promise<boolean> {
+    const listed = (await this.space.list()).filter(f => f.kind !== 'other');
+    const ops = listed.filter(f => f.kind === 'ops');
+    const bytes = ops.reduce((n, f) => n + f.size, 0);
+    if (!force && ops.length <= this.limits.files && bytes <= this.limits.bytes) return false;
+    await this.load(listed);
+    const covered = listed.filter(f => this.files.has(f.id));
+    const recs = this.space.compact(this.recs.values());
+    const snap = await this.space.snapshot(await this.space.encode(recs));
+    this.files.set(snap.id, recs);
+    for (const f of covered) {
+      await this.space.trash(f.id).catch(e => { if (!isGone(e)) throw e; });
+      this.files.delete(f.id);
+    }
+    return true;
+  }
+}
+
+export interface OwnOptions {
+  storage?: KV | null;
+  now?: () => number;
+  debounceMs?: number;
+  compactAt?: { files: number; bytes: number };
+  /** own records or follows changed */
+  onChange?: () => void;
+  /** a debounced write failed; its ops stay queued for the next flush */
+  onError?: (e: unknown) => void;
+}
+
+type Fields<R extends Rec> = Omit<R, 'type' | 'id' | 'ts'>;
+
+/** The signed-in owner's trove: own published ops, private follows and settings, recovered from Drive. */
+export class OwnTrove {
+  readonly device: string;
+  private pub: OpLog<Rec>;
+  private priv: OpLog<PrivRec>;
+  private key = '';
+  private cryptoKey: CryptoKey | undefined;
+  private timer: ReturnType<typeof setTimeout> | null = null;
+  private chain: Promise<unknown> = Promise.resolve();
+  private readonly now: () => number;
+  private readonly limits: { files: number; bytes: number };
+
+  /** Sign in, then rebuild own state and follows from appDataFolder and the published folder. */
+  static async open(reader: Reader, owner: Owner, interactive: boolean, opts: OwnOptions = {}): Promise<OwnTrove> {
+    const t = new OwnTrove(reader, owner, await owner.connect(interactive), opts);
+    await t.refresh();
+    return t;
+  }
+
+  private constructor(private reader: Reader, private owner: Owner, public account: Account, private opts: OwnOptions) {
+    this.now = opts.now ?? Date.now;
+    this.limits = opts.compactAt ?? COMPACT_AT;
+    this.device = deviceId(opts.storage === undefined ? browserStorage() : opts.storage);
+    this.pub = this.publishedLog();
+    this.priv = new OpLog<PrivRec>({
+      list: () => owner.listPrivate(),
+      read: f => owner.readPrivate(f.id),
+      append: b => owner.writePrivate(`ops-${this.device}-${stamp(this.now())}.jsonl.gz`, b),
+      snapshot: b => owner.writePrivate(`snapshot-${this.device}-${stamp(this.now())}.jsonl.gz`, b),
+      trash: id => owner.trash(id),
+      encode: encodePrivate,
+      decode: decodePrivate,
+      compact: recs => [...latestBy(recs, privKey).values()],
+    }, this.limits);
+  }
+
+  private publishedLog(): OpLog<Rec> {
+    const src: FollowTarget = { kind: 'drive', folderId: this.account.folderId };
+    return new OpLog<Rec>({
+      list: () => this.owner.listPublished(),
+      read: f => this.reader.readFile(src, f),
+      append: b => this.owner.appendOps(this.device, b),
+      snapshot: b => this.owner.writeSnapshot(b),
+      trash: id => this.owner.trash(id),
+      encode: recs => encodeOps(recs, this.cryptoKey),
+      decode: async b => (await decodeOps(b, this.cryptoKey, this.now())).records,
+      compact: compactRecords,
+    }, this.limits);
+  }
+
+  private serial<T>(fn: () => Promise<T>): Promise<T> {
+    const p = this.chain.then(fn);
+    this.chain = p.catch(() => {});
+    return p;
+  }
+
+  /** Re-read both spaces; files already read are immutable, so only new ones download. */
+  refresh(): Promise<void> {
+    return this.serial(async () => {
+      await this.priv.load();
+      const p = this.published();
+      if (p && p.folderId !== this.account.folderId) this.moveTo(await this.owner.connect(false));
+      await this.useKey();
+      await this.pub.load();
+      this.opts.onChange?.();
+    });
+  }
+
+  private published(): { folderId: string; key: string } | null {
+    const p = this.setting(PUBLISHED) as { folderId?: unknown; key?: unknown } | undefined;
+    return typeof p?.folderId === 'string' && typeof p.key === 'string' ? { folderId: p.folderId, key: p.key } : null;
+  }
+
+  /** Another device rotated, or this one did: the records move along, the read files stay behind. */
+  private moveTo(account: Account): void {
+    if (account.folderId === this.account.folderId) return;
+    const pending = this.pub.pending;
+    const recs = [...this.pub.recs.values()];
+    this.account = account;
+    this.pub = this.publishedLog();
+    for (const r of recs) this.pub.recs.set(r.id, r);
+    this.pub.pending = pending;
+  }
+
+  private async useKey(): Promise<void> {
+    const p = this.published();
+    const key = p?.folderId === this.account.folderId ? p.key : '';
+    if (key === this.key) return;
+    this.cryptoKey = key ? await importKey(key) : undefined;
+    this.key = key;
+  }
+
+  /** What followers pass to `parseFollow`; carries the key when encrypted. */
+  get target(): FollowTarget {
+    const t: FollowTarget = { kind: 'drive', folderId: this.account.folderId };
+    if (this.key) t.key = this.key;
+    return t;
+  }
+
+  get encrypted(): boolean { return !!this.key; }
+
+  followLink(appBase: string): string { return formatFollow(this.target, appBase); }
+
+  /** Own published records, merged by op ID across devices, unwritten ones included. */
+  records(): Rec[] { return [...this.pub.recs.values()]; }
+
+  /** Ops queued but not yet in Drive. */
+  pending(): number { return this.pub.pending.length + this.priv.pending.length; }
+
+  /** Files that would not decode (wrong key, damaged); never compacted away. */
+  unreadable(): number { return this.pub.unreadable.size + this.priv.unreadable.size; }
+
+  private changed(): void {
+    this.opts.onChange?.();
+    if (this.timer) return;
+    this.timer = setTimeout(() => {
+      this.timer = null;
+      this.flush().catch(e => this.opts.onError?.(e));
+    }, this.opts.debounceMs ?? DEBOUNCE_MS);
+  }
+
+  private write<R extends Rec>(type: R['type'], fields: object): R {
+    const c = checkRecord({ ...fields, type, id: newOpId(), ts: this.now() }, this.now());
+    if (!c.ok) throw new Error(`bad ${type}: ${c.error}`);
+    this.pub.add(c.rec);
+    this.changed();
+    return c.rec as R;
+  }
+
+  addLink(f: Fields<LinkRec>): LinkRec { return this.write<LinkRec>('link', f); }
+  save(f: Fields<SaveRec>): SaveRec { return this.write<SaveRec>('save', f); }
+  vote(url: string, tag: string, v: Vote, title?: string): VoteRec { return this.write<VoteRec>('vote', { url, tag, v, title }); }
+  alias(from: string, to: string, v: Vote): AliasRec { return this.write<AliasRec>('alias', { from, to, v }); }
+  deleteLink(url: string): DeleteRec { return this.write<DeleteRec>('delete', { url }); }
+  meta(f: Fields<MetaRec>): MetaRec { return this.write<MetaRec>('meta', f); }
+
+  private writePrivate(r: Omit<FollowRec, 'id' | 'ts'> | Omit<SettingRec, 'id' | 'ts'>): void {
+    const rec = checkPrivate({ ...r, id: newOpId(), ts: this.now() });
+    if (!rec) throw new Error(`bad ${r.type}`);
+    this.priv.add(rec);
+    this.changed();
+  }
+
+  follows(): Follow[] { return foldPrivate(this.priv.recs.values()).follows; }
+
+  follow(target: FollowTarget): Follow {
+    this.writePrivate({ type: 'follow', src: formatFollow(target, ''), v: 1 });
+    return this.follows().find(f => f.source === sourceId(target))!;
+  }
+
+  unfollow(target: FollowTarget): void {
+    this.writePrivate({ type: 'follow', src: formatFollow(target, ''), v: 0 });
+  }
+
+  setting(name: string): Json | undefined { return foldPrivate(this.priv.recs.values()).settings.get(name); }
+
+  setSetting(name: string, value: Json): void { this.writePrivate({ type: 'setting', name, value }); }
+
+  /** Write queued ops now, then compact either space past its limits. */
+  flush(): Promise<void> {
+    if (this.timer) { clearTimeout(this.timer); this.timer = null; }
+    return this.serial(async () => {
+      await this.priv.flush();
+      await this.pub.flush();
+      await this.priv.compact();
+      await this.pub.compact();
+    });
+  }
+
+  compact(force = true): Promise<boolean> {
+    return this.serial(async () => {
+      const priv = await this.priv.compact(force);
+      return (await this.pub.compact(force)) || priv;
+    });
+  }
+
+  /** Revocation: trash the published folder and republish to a fresh one, with a new key or none; a failed write stays queued. */
+  async rotate(encrypt: boolean): Promise<FollowTarget> {
+    await this.flush();
+    return this.serial(async () => {
+      const key = encrypt ? await exportKey(await generateKey()) : '';
+      await this.owner.trash(this.account.folderId);
+      this.moveTo(await this.owner.connect(false));
+      this.pub.pending = compactRecords(this.pub.recs.values());
+      this.priv.add({ type: 'setting', id: newOpId(), ts: this.now(), name: PUBLISHED, value: { folderId: this.account.folderId, key } });
+      await this.useKey();
+      this.opts.onChange?.();
+      await this.priv.flush();
+      await this.pub.flush();
+      return this.target;
+    });
+  }
+}

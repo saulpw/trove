@@ -95,6 +95,7 @@ export class FakeBackend implements Backend {
 export class FakeOwner implements Owner {
   signedIn = false;
   private priv = new Map<string, { meta: FileMeta; bytes: Bytes }>();
+  private n = 0;
 
   constructor(private b: FakeBackend, readonly email: string, readonly folderId: string) {}
 
@@ -153,7 +154,7 @@ export class FakeOwner implements Owner {
       const same = [...this.priv.values()].find(e => e.meta.name === name);
       if (same) throw changed(same.meta);
     }
-    const id = cur?.meta.id ?? `fakepriv${String(this.priv.size + 1).padStart(6, '0')}`;
+    const id = cur?.meta.id ?? `fakepriv${String(++this.n).padStart(6, '0')}`;
     const meta: FileMeta = { id, name, kind: fileKind(name), size: bytes.length, sha256: await sha256Hex(bytes), modified: this.b.now() };
     this.priv.set(id, { meta, bytes: copy(bytes) });
     return { ...meta };

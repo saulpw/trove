@@ -148,6 +148,26 @@ Issues are labeled `submission` (link/tag operations, processed by the GitHub Ac
 `bookmarklet-problem` (reports from the bookmarklet's "report a problem" link, read by hand).
 GitHub creates a missing label on first use; make one by hand if you want a specific color.
 
+### Google Drive (decentralized trove)
+
+The networked app under `src/net/` reads public Drive folders by API key and
+writes the signed-in owner's trove with an OAuth token.  `netlify/functions/config.mjs`
+serves both IDs at `/.netlify/functions/config`, so the bundle carries neither.
+
+1. In a Google Cloud project with the Drive API enabled:
+   - Create an OAuth web client.  Add the site's origins (production, branch
+     deploys, `http://localhost:8888`) as authorized JavaScript origins.
+     Scopes: `openid email drive.file drive.appdata`.  In Testing mode only
+     listed test users can sign in.
+   - Create an API key restricted to the Drive API, with HTTP referrer
+     restrictions for the same origins.
+2. In Netlify Dashboard → Site settings → Environment variables, add:
+   - `GOOGLE_CLIENT_ID`: the OAuth web client ID
+   - `DRIVE_KEY`: the API key
+
+Both are public by design (they reach every browser); the referrer and API
+restrictions are what protect the key.
+
 ### Auto-tagging
 
 `make autotag COUNT=n` tags the least-tagged links (newest first) by fetching each
@@ -162,6 +182,7 @@ The site auto-deploys from the main branch. Environment variables:
 - `TROVE_USERS` - Comma-separated `username:password` pairs for auth
 - `GITHUB_TOKEN` - GitHub PAT for creating issues
 - `GITHUB_REPO` - Repository in `owner/repo` format
+- `GOOGLE_CLIENT_ID`, `DRIVE_KEY` - Google OAuth client and Drive API key for the decentralized trove
 
 ## Architecture
 
