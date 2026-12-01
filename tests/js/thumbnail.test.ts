@@ -1,7 +1,7 @@
 import './domstub';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { renderThumbnail } from '../../src/frontend';
+import { renderThumbnail } from '../../src/render';
 
 const link = { url: 'https://example.com/artist', added: '', title: 'Artist' };
 

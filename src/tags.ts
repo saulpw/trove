@@ -1,7 +1,9 @@
 // Tag sidebar, tag menus, and tag editing operations
 
 import { isSignedIn, getCredentials } from './auth';
-import { getCurrentPageTags, currentPath, parseTags, submitToBackend, navigateTo, getRatings, getTagDescriptions, getAllTagNames, esc } from './frontend';
+import { getCurrentPageTags, currentPath, submitToBackend, navigateTo, getRatings, getTagDescriptions, getAllTagNames } from './frontend';
+import { parseTags } from './links';
+import { esc } from './render';
 import { initAutocomplete } from './autocomplete';
 
 // A user tag starts with a non-alphanumeric char followed by a username

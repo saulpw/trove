@@ -9,7 +9,10 @@ A simple static website to share lists of links at a public mnemonic url.  e.g. 
   - `submit.html` - Submit page
   - `privacy.html` - Privacy policy page
   - `style.css` - Frontend CSS styles
-  - `frontend.ts` - Frontend TypeScript (link loading, filtering, sorting, orchestration)
+  - `frontend.ts` - Frontend orchestration: page state, routing, ratings, card editing, wiring a `LinkSource` to the UI
+  - `links.ts` - `Link` type (with optional provenance `via`/`sources`/`score`), `LinkSource`, `jsonlSource()`, `parseLinksJsonl()`, `parseTags()`, `normalizeUrl()`
+  - `filter.ts` - Pure filtering and sorting: `tagFiltersFromPath()`, `matchesTagFilters()`, `filterLinksByTime()`, `searchLinks()`, `splitByRating()`, `sortLinks()`
+  - `render.ts` - Card HTML from data: `renderCards(links, ratings, signedIn)`, `renderThumbnail()`, `esc()`, `formatDate()`, `formatDuration()`, `isThumbnailUrl()`
   - `auth.ts` - Auth primitives (credentials, sign-in UI, password visibility)
   - `tags.ts` - Tag sidebar, tag menus, and tag editing operations
   - `addlink.ts` - Shared link submission logic (used by bookmarklet)

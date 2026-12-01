@@ -1,10 +1,10 @@
 import { setPath, setStorage, clearStorage } from './domstub';
 import { test, describe, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
-import {
-  parseTags, esc, normalizeUrl, formatDuration, formatDate,
-  sortLinks, filterLinksByTime, getTagFilters, getRatings,
-} from '../../src/frontend';
+import { getTagFilters, getRatings } from '../../src/frontend';
+import { parseTags, normalizeUrl } from '../../src/links';
+import { esc, formatDuration, formatDate } from '../../src/render';
+import { sortLinks, filterLinksByTime } from '../../src/filter';
 
 const pad = (n: number) => String(n).padStart(2, '0');
 const localIso = (d: Date) =>

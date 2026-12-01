@@ -1,5 +1,11 @@
 # CHANGELOG
 
+## 2026-12-01
+
+- Internal refactor, no behavior change: the `Link` type, filtering/sorting, and card rendering moved out of `frontend.ts` into `links.ts`, `filter.ts`, and `render.ts`.  Links now arrive through a `LinkSource` (fetch `/trove.jsonl`), the seam for the decentralized trove.  Added tests for tag-filter matching, search, rating split, JSONL parsing, and card rendering.
+
+---
+
 ## 2026-10-10
 
 - Tag filters in the URL path are percent-decoded, so `/ea/%5Ekasey` matches links tagged `^kasey`.

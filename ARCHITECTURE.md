@@ -9,7 +9,7 @@ A low-maintenance architecture for a static site where authenticated users submi
 ### 1. Static Frontend (Netlify)
 
 - Hosts the UI (index.html)
-- Loads link data from `trove.jsonl` (built from `trove-log.jsonl`)
+- Loads link data from `trove.jsonl` (built from `trove-log.jsonl`) through a `LinkSource` (`src/links.ts`), an async function returning `Link[]`.  Filtering (`src/filter.ts`) and card rendering (`src/render.ts`) take links as data and don't know where they came from, so another source (e.g. a merged set of followed troves) can feed the same UI.  `Link.via`, `sources`, and `score` are reserved for that provenance and unused by trove.saul.pw.
 - Implements Google OAuth for user identity (email scope only)
 - Submits links via Netlify Function
 

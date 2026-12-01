@@ -2,17 +2,9 @@ import bookmarkletCode from '../_build/bookmarklet-code.txt';
 import { getCredentials, clearCredentials, isSignedIn, showSignIn, handleSignIn, togglePasswordVisibility, initSignInForm } from './auth';
 import { renderTag, renderTagSidebar, initTagMenu, initSidebarTagMenu, handleAddTagClick, isUserTag, userTagUsername } from './tags';
 import { initAutocomplete } from './autocomplete';
-
-interface Link {
-  url: string;
-  added: string;
-  title?: string;
-  tags?: string;
-  notes?: string;
-  thumbnail?: string;
-  duration?: string;
-  channel?: string;
-}
+import { Link, LinkSource, jsonlSource } from './links';
+import { tagFiltersFromPath, matchesTagFilters, filterLinksByTime, searchLinks, splitByRating, sortLinks } from './filter';
+import { esc, isThumbnailUrl, renderThumbnail, renderCards } from './render';
 
 interface PageConfig {
   title: string;
@@ -24,51 +16,7 @@ interface PageConfig {
   splitHidden: boolean;
 }
 
-// Parse path to get tag filters: /foo/bar → ['foo', 'bar']
-// Tags starting with '-' are exclusions: /foo/-bar → include 'foo', exclude 'bar'
-export function getTagFilters(): string[] {
-  return window.location.pathname
-    .split('/')
-    .filter(segment => segment.length > 0 && segment !== 'index.html')
-    .map(segment => { try { return decodeURIComponent(segment); } catch { return segment; } });
-}
-
-// Filter links by time period based on their added date
-export function filterLinksByTime(links: Link[], period: string): Link[] {
-  if (period === 'all') return links;
-
-  const now = new Date();
-  const cutoff = new Date();
-
-  switch (period) {
-    case 'day':
-      cutoff.setDate(now.getDate() - 1);
-      break;
-    case 'week':
-      cutoff.setDate(now.getDate() - 7);
-      break;
-    case 'month':
-      cutoff.setMonth(now.getMonth() - 1);
-      break;
-    case 'year':
-      cutoff.setFullYear(now.getFullYear() - 1);
-      break;
-    default:
-      return links;
-  }
-
-  return links.filter(link => {
-    if (!link.added) return false;
-    const added = new Date(link.added);
-    return added >= cutoff;
-  });
-}
-
-// Parse tags from space-separated string to array
-export const parseTags = (tags: string | undefined): string[] => tags ? tags.split(' ').filter(t => t) : [];
-
-export const esc = (s: string): string =>
-  s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+export const getTagFilters = (): string[] => tagFiltersFromPath(window.location.pathname);
 
 // Ratings stored in localStorage: { url: number }
 const RATINGS_KEY = 'trove_ratings';
@@ -105,138 +53,8 @@ let currentTruncate = false;
 // Whether we're showing hidden links
 let showingHidden = false;
 
-// Format date with progressive detail based on recency:
-// - Different year    → "2025"
-// - Same year         → "2026-01"
-// - Same month        → "2026-02-01"
-// - Same day          → "today 14:30"
-export const formatDate = (iso: string): string => {
-  const d = new Date(iso);
-  const now = new Date();
-  const pad = (n: number) => String(n).padStart(2, '0');
-
-  if (d.getFullYear() !== now.getFullYear()) {
-    return `${d.getFullYear()}`;
-  }
-  if (d.getMonth() !== now.getMonth()) {
-    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}`;
-  }
-  if (d.getDate() !== now.getDate()) {
-    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
-  }
-  return `today ${pad(d.getHours())}:${pad(d.getMinutes())}`;
-};
-
-// Format duration from "M:SS" or "H:MM:SS" to compact form: "45s", "3m", "1h45m"
-export const formatDuration = (dur: string | undefined): string => {
-  if (!dur) return '';
-  const parts = dur.split(':').map(Number);
-  let secs: number, mins: number, hrs: number;
-  if (parts.length === 3) { [hrs, mins, secs] = parts; }
-  else if (parts.length === 2) { [mins, secs] = parts; hrs = 0; }
-  else return dur;
-  const total = hrs * 3600 + mins * 60 + secs;
-  if (total < 60) return `${total}s`;
-  if (total < 3600) return `${Math.floor(total / 60)}m`;
-  const h = Math.floor(total / 3600);
-  const m = Math.floor((total % 3600) / 60);
-  return m > 0 ? `${h}h${m}m` : `${h}h`;
-};
-
-// Normalize URL: prepend https:// if missing protocol
-export const normalizeUrl = (url: string): string => {
-  if (url && !url.includes('://') && !/^(mailto|tel|sms|magnet|data):/i.test(url)) {
-    return 'https://' + url;
-  }
-  return url;
-};
-
-export function sortLinks(links: Link[], sortBy: string): Link[] {
-  const sorted = [...links];
-  switch (sortBy) {
-    case 'oldest':
-      sorted.sort((a, b) => (a.added || '').localeCompare(b.added || ''));
-      break;
-    case 'alpha':
-      sorted.sort((a, b) => (a.title || a.url).toLowerCase().localeCompare((b.title || b.url).toLowerCase()));
-      break;
-    case 'fewest-tags':
-      sorted.sort((a, b) => parseTags(a.tags).length - parseTags(b.tags).length);
-      break;
-    case 'random':
-      for (let i = sorted.length - 1; i > 0; i--) {
-        const j = Math.floor(Math.random() * (i + 1));
-        [sorted[i], sorted[j]] = [sorted[j], sorted[i]];
-      }
-      break;
-    case 'newest':
-    default:
-      sorted.sort((a, b) => (b.added || '').localeCompare(a.added || ''));
-      break;
-  }
-  return sorted;
-}
-
-function isThumbnailUrl(src: string): boolean {
-  try {
-    const url = new URL(src);
-    return /^https?:$/.test(url.protocol) && !url.username && !url.password;
-  } catch {
-    return false;
-  }
-}
-
-export function renderThumbnail(link: Link): string {
-  const src = link.thumbnail || (/\.(jpe?g|png|gif|webp)([?#].*)?$/i.test(link.url) ? link.url : '');
-  if (!isThumbnailUrl(src)) return '';
-  return `<div class="card-thumb"><img src="${esc(src)}" alt="${esc(link.title || '')}" loading="lazy" referrerpolicy="no-referrer" onerror="this.parentElement.remove()"></div>`;
-}
-
 function renderLinks(links: Link[]): void {
-  const container = document.getElementById('links')!;
-  const ratings = getRatings();
-  container.innerHTML = links.map(link => {
-    const allTags = parseTags(link.tags);
-    const userTags = allTags.filter(t => isUserTag(t)).sort();
-    const regularTags = allTags.filter(t => !isUserTag(t)).sort();
-    const tags = [...userTags, ...regularTags];
-    let domain = link.url;
-    try { domain = new URL(link.url).hostname.replace(/^www\./, ''); } catch {}
-    const escapedUrl = esc(link.url.replace(/\\/g, '\\\\').replace(/'/g, "\\'"));
-    const rating = ratings[link.url] || 0;
-    const ratingClass = rating > 0 ? 'positive' : rating < 0 ? 'negative' : 'zero';
-    const metaParts = [domain];
-    if (link.added) metaParts.push(formatDate(link.added));
-    if (link.duration) metaParts.push(formatDuration(link.duration));
-    if (link.channel) metaParts.push(link.channel);
-    return `
-    <a class="link-anchor" href="${esc(link.url)}" target="_blank" rel="noopener" draggable="false">
-      <div class="link"
-           data-url="${esc(link.url)}"
-           data-added="${esc(link.added || '')}"
-           data-thumbnail="${esc(link.thumbnail || '')}"
-           ${link.title ? `data-title="${esc(link.title)}"` : ''}
-           ${tags.length ? `data-tags="${esc(tags.join(' '))}"` : ''}>
-        <div class="card-body">
-          <div class="card-rating">
-            <span class="rate-up" onclick="handleRateUp(event, '${escapedUrl}', this)" title="Love">❤️</span>
-            <span class="rating-value ${ratingClass}">${rating}</span>
-            <span class="rate-down" onclick="handleRateDown(event, '${escapedUrl}', this)" title="Bury">♠️</span>
-          </div>
-          <div class="card-left">
-            <div class="title-row">
-              <span class="title">${esc(link.title || link.url)}</span>
-            </div>
-            <span class="meta-line">${esc(metaParts.join(' · '))}</span>
-            ${link.notes ? `<div class="notes">${esc(link.notes)}</div>` : ''}
-            <div class="card-bottom"><span class="tags">${tags.map(t => renderTag(t)).join(' ')}</span><button class="add-tag-btn" onclick="handleAddTagClick(event, this)">+</button></div>
-          </div>
-          ${renderThumbnail(link)}
-          ${isSignedIn() ? `<div class="card-actions"><span class="card-edit-btn" onclick="handleEditCardClick(event, this)">✏️</span><span class="card-delete-btn" onclick="handleDeleteClick(event, '${escapedUrl}', this)">🗑️</span></div>` : ''}
-        </div>
-      </div>
-    </a>`;
-  }).join('');
+  document.getElementById('links')!.innerHTML = renderCards(links, getRatings(), isSignedIn());
 }
 
 // Render currentLinks with the selected sort, truncation, and count
@@ -251,7 +69,6 @@ function applySort(): void {
 function getPageConfig(): PageConfig {
   const tagFilters = getTagFilters();
   const includeTags = tagFilters.filter(t => !t.startsWith('-'));
-  const excludeTags = tagFilters.filter(t => t.startsWith('-')).map(t => t.slice(1));
 
   if (includeTags.includes('_favs')) {
     const ratings = getRatings();
@@ -279,11 +96,7 @@ function getPageConfig(): PageConfig {
     };
   }
 
-  const tagFilter = (link: Link): boolean => {
-    const linkTags = parseTags(link.tags);
-    return includeTags.every(tag => linkTags.includes(tag))
-        && excludeTags.every(tag => !linkTags.includes(tag));
-  };
+  const tagFilter = (link: Link): boolean => matchesTagFilters(link, tagFilters);
 
   if (tagFilters.length > 0) {
     const crumbs = [`<a href="/" data-nav>trove</a>`];
@@ -329,27 +142,14 @@ export function filterAndRender(): void {
   const timePeriod = (document.getElementById('time-filter-select') as HTMLSelectElement).value;
   const filteredLinks = filterLinksByTime(allLinks, timePeriod);
 
-  // Apply search filter
   const searchInput = document.getElementById('search-input') as HTMLInputElement | null;
-  const query = (searchInput?.value || '').trim().toLowerCase();
-  const searchedLinks = query
-    ? filteredLinks.filter(link => {
-        const title = (link.title || '').toLowerCase();
-        const tags = (link.tags || '').toLowerCase();
-        const notes = (link.notes || '').toLowerCase();
-        return title.includes(query) || tags.includes(query) || notes.includes(query);
-      })
-    : filteredLinks;
-
-  // Filter links using page-specific filter
-  const ratings = getRatings();
-  const tagMatchedLinks = searchedLinks.filter(page.filter);
+  const tagMatchedLinks = searchLinks(filteredLinks, searchInput?.value || '').filter(page.filter);
 
   let links: Link[];
   if (page.splitHidden) {
-    const hiddenLinksList = tagMatchedLinks.filter(link => (ratings[link.url] || 0) < 0);
-    currentHiddenCount = hiddenLinksList.length;
-    links = showingHidden ? hiddenLinksList : tagMatchedLinks.filter(link => (ratings[link.url] || 0) >= 0);
+    const { visible, hidden } = splitByRating(tagMatchedLinks, getRatings());
+    currentHiddenCount = hidden.length;
+    links = showingHidden ? hidden : visible;
   } else {
     // _favs/_peeves already filter by rating; no visible/hidden split
     currentHiddenCount = 0;
@@ -571,18 +371,11 @@ export async function submitToBackend(fields: Record<string, string>): Promise<v
   }
 }
 
-async function loadLinks(): Promise<void> {
+async function loadLinks(source: LinkSource): Promise<void> {
   const container = document.getElementById('links')!;
 
   try {
-    const response = await fetch('/trove.jsonl');
-    const text = await response.text();
-    allLinks = text.trim().split('\n').filter(line => line).map(line => {
-      const link: Link = JSON.parse(line);
-      link.url = normalizeUrl(link.url);
-      return link;
-    });
-
+    allLinks = await source();
     filterAndRender();
   } catch (err) {
     container.innerHTML = '<div class="empty">Failed to load links.</div>';
@@ -709,5 +502,5 @@ if (document.getElementById('links')) {
   initTagMenu();
   initSidebarTagMenu();
   loadTagDescriptions();
-  loadLinks();
+  loadLinks(jsonlSource('/trove.jsonl'));
 }
