@@ -5,7 +5,7 @@ import { FakeBackend } from '../../src/net/backend/fake';
 import { encodeOps, exportKey, generateKey } from '../../src/net/core/codec';
 import { liveEntries } from '../../src/net/core/fold';
 import type { Rec } from '../../src/net/core/records';
-import { LocalFollows } from '../../src/net/follows';
+import { handOver, LocalFollows } from '../../src/net/follows';
 import { OwnTrove } from '../../src/net/own';
 import { POLICY, SELF, SyncEngine } from '../../src/net/sync';
 import { link, U } from './core-fixtures';
@@ -192,5 +192,26 @@ test('local nicknames and vocabulary marks move into the own trove without overw
   assert.deepEqual(own.follows().map(f => f.target), [{ ...drive('folder-alpha', 'k'.repeat(43)), vocab: true }]);
   assert.deepEqual([...own.names()].sort(), [['drive:folder-alpha', 'alpha'], ['drive:folder-charlie', 'chuck']]);
   assert.deepEqual([...local.names()], []);
+  await own.flush();
+});
+
+test('connecting Drive after following while signed out keeps the downloaded files', async () => {
+  const { clock, b, engine, put, urls, reads } = await setup();
+  await put('folder-alpha', 'ops-d-1.jsonl.gz', [link('a', 'x', t0)]);
+  const local = new LocalFollows(memKV());
+  local.follow(drive('folder-alpha'));
+  await engine.use(local);
+  await engine.start();
+  await clock.advance(1000);
+  assert.deepEqual(urls(), [U('a')]);
+  const n = reads().length;
+
+  const own = await ownOf(b, clock);
+  assert.equal(await handOver(engine, local, own), true);
+  await engine.use(own);
+  await clock.advance(1000);
+  assert.deepEqual(urls(), [U('a')]);
+  assert.equal(reads().length, n, 'nothing downloads again');
+  assert.deepEqual(local.follows(), []);
   await own.flush();
 });

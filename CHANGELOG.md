@@ -2,6 +2,8 @@
 
 ## 2026-12-01
 
+- Connecting Drive after following troves while signed out keeps what was already downloaded instead of clearing the cache and downloading it all again.
+
 - Archive view: when a plain-URL source edits a link (same date, new content), the edit shows rather than whichever version sorted last.
 
 - A backup no longer drops archived sources this device hasn't synced (another device's follows, or one just added).  A source you unfollow stays in the archive, marked unfollowed, for now.

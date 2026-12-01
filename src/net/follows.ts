@@ -103,3 +103,11 @@ export function withVocab(t: FollowTarget, on: boolean): FollowTarget {
   if (on) out.vocab = true; else delete out.vocab;
   return out;
 }
+
+/** On connect: detach the engine, then move the signed-out follows into `own`, so emptying the local list drops no cached files.  -> whether any moved */
+export async function handOver(engine: { use(list: FollowList | null): Promise<void> }, local: LocalFollows, own: Follows): Promise<boolean> {
+  await engine.use(null);
+  if (!local.follows().length) return false;
+  local.moveInto(own);
+  return true;
+}

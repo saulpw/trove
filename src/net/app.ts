@@ -12,7 +12,7 @@ import { fold, type Folded } from './core/fold';
 import { formatFollow, parseFollow, sourceId } from './core/share';
 import { initAliasPanel } from './alias-panel';
 import { renderNetCards } from './cards';
-import { FOLLOWS_KEY, LocalFollows, NAMES_KEY, withVocab, type Follows } from './follows';
+import { FOLLOWS_KEY, handOver, LocalFollows, NAMES_KEY, withVocab, type Follows } from './follows';
 import {
   BASE, FOLLOWS_PATH, VOCAB_PATH, appPath, expandFor, myVotes, nextVote, progress, ratingsOf, ratingsToVotes, saveFields,
   sourceLabel, sourceLine, tagNames, tagsInUse, voteTags, type NetLink,
@@ -296,21 +296,10 @@ function importRatings(o: OwnTrove): void {
 async function connect(interactive: boolean): Promise<void> {
   const owner = backend.owner;
   if (!owner || own) return;
+  const saveFailed = (e: unknown) => say(`Saving to Drive failed; it will retry: ${(e as Error).message}`);
+  let o: OwnTrove;
   try {
-    const o = await OwnTrove.open(owner, interactive, {
-      storage: kv,
-      onError: e => say(`Saving to Drive failed; it will retry: ${(e as Error).message}`),
-    });
-    own = o;
-    if (local.follows().length) {
-      local.moveInto(o);
-      await o.flush();
-    }
-    await connectArchive(owner, o);
-    follows = o;
-    await engine.use(o);
-    importRatings(o);
-    say('');
+    o = await OwnTrove.open(owner, interactive, { storage: kv, onError: saveFailed });
   } catch (e) {
     if (interactive) {
       const be = e as BackendError;
@@ -318,7 +307,16 @@ async function connect(interactive: boolean): Promise<void> {
         ? 'This Google account may not share files by link (a Workspace policy).  Try a personal Google account.'
         : `Could not connect Drive: ${be.message}`);
     }
+    render();
+    return;
   }
+  own = o;
+  say('');
+  if (await handOver(engine, local, o)) await o.flush().catch(saveFailed);
+  await connectArchive(owner, o);
+  follows = o;
+  await engine.use(o);
+  importRatings(o);
   render();
 }
 
