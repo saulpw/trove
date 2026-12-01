@@ -270,13 +270,37 @@ export class DriveOwner implements Owner {
     }
   }
 
-  async connect(interactive: boolean): Promise<Account> {
-    await this.tokens.token(interactive);
-    const root = await this.folder('root', ROOT_FOLDER);
-    const pub = await this.folder(root, PUBLISHED_FOLDER);
+  private async live(id: string): Promise<boolean> {
+    try {
+      return !(await this.api<DriveFile>(`/${encodeURIComponent(id)}?fields=id,trashed`, 'published folder')).trashed;
+    } catch (e) {
+      if ((e as BackendError).code === 'notfound') return false;
+      throw e;
+    }
+  }
+
+  private async usePublished(pub: string): Promise<Account> {
     await this.share(pub);
     this.published = pub;
     return { email: this.tokens.user?.email ?? '', folderId: pub };
+  }
+
+  async connect(interactive: boolean, folderId?: string): Promise<Account> {
+    await this.tokens.token(interactive);
+    if (folderId && await this.live(folderId)) return this.usePublished(folderId);
+    const root = await this.folder('root', ROOT_FOLDER);
+    return this.usePublished(await this.folder(root, PUBLISHED_FOLDER));
+  }
+
+  async newPublished(): Promise<Account> {
+    const root = await this.folder('root', ROOT_FOLDER);
+    const made = await this.api<DriveFile>('?fields=id', `${PUBLISHED_FOLDER} folder`, 'POST',
+      { name: PUBLISHED_FOLDER, mimeType: FOLDER_MIME, parents: [root] });
+    return this.usePublished(made.id);
+  }
+
+  async readPublished(id: string): Promise<Bytes> {
+    return bytesOf(await this.call(`${FILES}/${encodeURIComponent(id)}?alt=media`, {}, 'read published'));
   }
 
   private async pub(): Promise<string> {

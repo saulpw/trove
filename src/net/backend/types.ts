@@ -28,9 +28,13 @@ export interface Held { id: string; sha256: string }
 
 /** The signed-in owner's side: a public folder of immutable files plus private app state. */
 export interface Owner {
-  /** Sign in (a popup only when `interactive`), make `trove/published`, and share it anyone-with-link. */
-  connect(interactive: boolean): Promise<Account>;
+  /** Sign in (a popup only when `interactive`), make `trove/published`, and share it anyone-with-link; `folderId` pins a folder that still exists. */
+  connect(interactive: boolean, folderId?: string): Promise<Account>;
+  /** A fresh shared folder that writes go to from now on; the old one stays until trashed. */
+  newPublished(): Promise<Account>;
   listPublished(): Promise<FileMeta[]>;
+  /** By the owner's token, so it never counts against the per-IP download block. */
+  readPublished(id: string): Promise<Bytes>;
   appendOps(device: string, bytes: Bytes): Promise<FileMeta>;
   writeSnapshot(bytes: Bytes): Promise<FileMeta>;
   trash(id: string): Promise<void>;

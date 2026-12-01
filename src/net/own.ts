@@ -5,7 +5,7 @@ import {
 } from './core/records';
 import { formatFollow, parseFollow, sourceId, type FollowTarget } from './core/share';
 import { toBase64url } from './core/b64';
-import { BackendError, stamp, type Account, type Bytes, type FileMeta, type Owner, type Reader } from './backend/types';
+import { BackendError, stamp, type Account, type Bytes, type FileMeta, type Owner } from './backend/types';
 
 const DEVICE_KEY = 'trove-net-device';
 const ID_RE = /^[A-Za-z0-9_-]{8,64}$/;
@@ -13,6 +13,7 @@ const PUBLISHED = 'published';
 
 export const COMPACT_AT = { files: 50, bytes: 512 * 1024 };
 export const DEBOUNCE_MS = 2000;
+export const ROTATION_CHECK_MS = 10 * 60_000;
 
 /** The slice of `localStorage` the device ID needs. */
 export interface KV { getItem(key: string): string | null; setItem(key: string, value: string): void }
@@ -240,17 +241,19 @@ export class OwnTrove {
   private cryptoKey: CryptoKey | undefined;
   private timer: ReturnType<typeof setTimeout> | null = null;
   private chain: Promise<unknown> = Promise.resolve();
+  private checkedAt = 0;
+  private retired = new Set<string>();
   private readonly now: () => number;
   private readonly limits: { files: number; bytes: number };
 
   /** Sign in, then rebuild own state and follows from appDataFolder and the published folder. */
-  static async open(reader: Reader, owner: Owner, interactive: boolean, opts: OwnOptions = {}): Promise<OwnTrove> {
-    const t = new OwnTrove(reader, owner, await owner.connect(interactive), opts);
+  static async open(owner: Owner, interactive: boolean, opts: OwnOptions = {}): Promise<OwnTrove> {
+    const t = new OwnTrove(owner, await owner.connect(interactive), opts);
     await t.refresh();
     return t;
   }
 
-  private constructor(private reader: Reader, private owner: Owner, public account: Account, private opts: OwnOptions) {
+  private constructor(private owner: Owner, public account: Account, private opts: OwnOptions) {
     this.now = opts.now ?? Date.now;
     this.limits = opts.compactAt ?? COMPACT_AT;
     this.device = deviceId(opts.storage === undefined ? browserStorage() : opts.storage);
@@ -268,10 +271,9 @@ export class OwnTrove {
   }
 
   private publishedLog(): OpLog<Rec> {
-    const src: FollowTarget = { kind: 'drive', folderId: this.account.folderId };
     return new OpLog<Rec>({
       list: () => this.owner.listPublished(),
-      read: f => this.reader.readFile(src, f),
+      read: f => this.owner.readPublished(f.id),
       append: b => this.owner.appendOps(this.device, b),
       snapshot: b => this.owner.writeSnapshot(b),
       trash: id => this.owner.trash(id),
@@ -290,18 +292,27 @@ export class OwnTrove {
   /** Re-read both spaces; files already read are immutable, so only new ones download. */
   refresh(): Promise<void> {
     return this.serial(async () => {
-      await this.priv.load();
-      const p = this.published();
-      if (p && p.folderId !== this.account.folderId) this.moveTo(await this.owner.connect(false));
-      await this.useKey();
+      await this.checkRotation();
       await this.pub.load();
       this.opts.onChange?.();
     });
   }
 
-  private published(): { folderId: string; key: string } | null {
-    const p = this.setting(PUBLISHED) as { folderId?: unknown; key?: unknown } | undefined;
-    return typeof p?.folderId === 'string' && typeof p.key === 'string' ? { folderId: p.folderId, key: p.key } : null;
+  /** The private record of the current folder pins it on every device; `retired` is the folder it replaced. */
+  private async checkRotation(): Promise<void> {
+    this.checkedAt = this.now();
+    await this.priv.load();
+    const p = this.setting(PUBLISHED) as { folderId?: unknown; key?: unknown; retired?: unknown } | undefined;
+    if (typeof p?.folderId !== 'string') return;
+    if (p.folderId !== this.account.folderId) this.moveTo(await this.owner.connect(false, p.folderId));
+    await this.useKey(p.folderId === this.account.folderId && typeof p.key === 'string' ? p.key : '');
+    if (typeof p.retired === 'string') await this.retire(p.retired);
+  }
+
+  private async retire(folderId: string): Promise<void> {
+    if (folderId === this.account.folderId || this.retired.has(folderId)) return;
+    await this.owner.trash(folderId).catch(e => { if (!isGone(e)) throw e; });
+    this.retired.add(folderId);
   }
 
   /** Another device rotated, or this one did: the records move along, the read files stay behind. */
@@ -315,9 +326,7 @@ export class OwnTrove {
     this.pub.pending = pending;
   }
 
-  private async useKey(): Promise<void> {
-    const p = this.published();
-    const key = p?.folderId === this.account.folderId ? p.key : '';
+  private async useKey(key: string): Promise<void> {
     if (key === this.key) return;
     this.cryptoKey = key ? await importKey(key) : undefined;
     this.key = key;
@@ -393,6 +402,7 @@ export class OwnTrove {
   flush(): Promise<void> {
     if (this.timer) { clearTimeout(this.timer); this.timer = null; }
     return this.serial(async () => {
+      if (this.now() - this.checkedAt > ROTATION_CHECK_MS) await this.checkRotation();
       await this.priv.flush();
       await this.pub.flush();
       await this.priv.compact();
@@ -407,19 +417,20 @@ export class OwnTrove {
     });
   }
 
-  /** Revocation: trash the published folder and republish to a fresh one, with a new key or none; a failed write stays queued. */
+  /** Revocation: republish to a fresh folder with a new key or none, pin it, then trash the old one. */
   async rotate(encrypt: boolean): Promise<FollowTarget> {
     await this.flush();
     return this.serial(async () => {
       const key = encrypt ? await exportKey(await generateKey()) : '';
-      await this.owner.trash(this.account.folderId);
-      this.moveTo(await this.owner.connect(false));
+      const old = this.account.folderId;
+      this.moveTo(await this.owner.newPublished());
+      await this.useKey(key);
       this.pub.pending = compactRecords(this.pub.recs.values());
-      this.priv.add({ type: 'setting', id: newOpId(), ts: this.now(), name: PUBLISHED, value: { folderId: this.account.folderId, key } });
-      await this.useKey();
       this.opts.onChange?.();
-      await this.priv.flush();
       await this.pub.flush();
+      this.priv.add({ type: 'setting', id: newOpId(), ts: this.now(), name: PUBLISHED, value: { folderId: this.account.folderId, key, retired: old } });
+      await this.priv.flush();
+      await this.retire(old);
       return this.target;
     });
   }

@@ -212,3 +212,19 @@ test('private files of another account are not found', async () => {
   await assert.rejects(drive.owner!.readPrivate(other.id), errCode('notfound'));
   assert.deepEqual(await drive.owner!.listPrivate(), []);
 });
+
+test('newPublished makes a second shared folder that writes go to; connect pins a live folder, else looks one up', async () => {
+  const { d, drive } = setup({ owner: true });
+  const owner = drive.owner!;
+  const first = await owner.connect(true);
+  const second = await owner.newPublished();
+  assert.notEqual(second.folderId, first.folderId);
+  assert.equal(d.meta.get(second.folderId)!.anyone, true);
+  const ops = await owner.appendOps('dev1', bytes('x'));
+  assert.deepEqual(d.meta.get(ops.id)!.parents, [second.folderId]);
+  assert.equal(new TextDecoder().decode(await owner.readPublished(ops.id)), 'x');
+  assert.equal((await owner.connect(false)).folderId, first.folderId);
+  assert.equal((await owner.connect(false, second.folderId)).folderId, second.folderId);
+  await owner.trash(second.folderId);
+  assert.equal((await owner.connect(false, second.folderId)).folderId, first.folderId);
+});

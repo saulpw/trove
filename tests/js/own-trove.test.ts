@@ -160,7 +160,7 @@ test('a file listed but gone mid-read is a compaction race: relist rather than f
   me.addLink({ url: 'https://b.example/', tags: 'x' });
   await me.flush();
   const [, second] = await acct.b.listSource(PUB);
-  acct.b.failNext('read', new BackendError('notfound'), { match: second.id });
+  acct.b.failNext('readown', new BackendError('notfound'), { match: second.id });
   await other.refresh();
   assert.deepEqual(urls(other.records()), ['https://a.example/', 'https://b.example/']);
 });

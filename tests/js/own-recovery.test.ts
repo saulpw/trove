@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { decodeOps } from '../../src/net/core/codec';
 import { parseFollow } from '../../src/net/core/share';
+import { BackendError } from '../../src/net/backend/types';
 import { account, device, followerView, memKV, urls } from './own-helpers';
 
 test('second device: two devices append concurrently, a third recovers both, merged by op ID', async () => {
@@ -78,4 +79,45 @@ test('encryption toggle rotates: new folder and key, old folder trashed, other d
   const plain = await fresh.rotate(false);
   assert.equal(plain.kind === 'drive' && plain.key, undefined);
   assert.deepEqual(urls((await followerView(acct.b, plain)).values()), ['https://a.example/', 'https://b.example/']);
+});
+
+test('own reads use the owner token, so Google blocking anonymous downloads does not stop recovery', async () => {
+  const acct = account();
+  const laptop = await device(acct);
+  laptop.addLink({ url: 'https://a.example/', tags: 'x' });
+  await laptop.flush();
+  acct.b.blockFor(3_600_000);
+  await assert.rejects(followerView(acct.b, laptop.target), /rate-limiting/);
+  assert.deepEqual(urls((await device(acct)).records()), ['https://a.example/']);
+});
+
+test('rotation keeps the old folder until the new one is pinned; a failed trash is finished by the next refresh', async () => {
+  const acct = account();
+  const laptop = await device(acct);
+  laptop.addLink({ url: 'https://a.example/', tags: 'x' });
+  await laptop.flush();
+  const old = laptop.target;
+  acct.b.failNext('write', new BackendError('network'), { match: 'fake-published-folder' });
+  await assert.rejects(laptop.rotate(true), (e: BackendError) => e.code === 'network');
+  assert.deepEqual(urls((await followerView(acct.b, old)).values()), ['https://a.example/']);
+  assert.deepEqual(urls((await followerView(acct.b, laptop.target)).values()), ['https://a.example/']);
+  const phone = await device(acct);
+  assert.deepEqual(phone.target, laptop.target);
+  await assert.rejects(acct.b.listSource(old), /no folder/);
+});
+
+test('a stale device notices a rotation before a flush, at most every ten minutes', async () => {
+  const acct = account();
+  const laptop = await device(acct);
+  const phone = await device(acct);
+  const t = await laptop.rotate(true);
+  phone.addLink({ url: 'https://phone.example/', tags: 'x' });
+  acct.clock.t += 11 * 60_000;
+  await phone.flush();
+  assert.deepEqual(phone.target, t);
+  assert.deepEqual(urls((await followerView(acct.b, t)).values()), ['https://phone.example/']);
+  const calls = acct.b.calls.length;
+  phone.addLink({ url: 'https://phone2.example/', tags: 'x' });
+  await phone.flush();
+  assert.equal(acct.b.calls.slice(calls).filter(c => c.op === 'private' && c.target === 'list').length, 1);
 });
