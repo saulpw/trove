@@ -3,7 +3,6 @@
 export interface AutocompleteOptions {
   maxResults?: number;
   itemClass?: string;
-  trustedHTML?: (html: string) => string;
 }
 
 function currentPartial(input: HTMLInputElement): string {
@@ -39,7 +38,6 @@ export function initAutocomplete(
 ): void {
   const maxResults = options.maxResults ?? 10;
   const itemClass = options.itemClass ?? 'tag-option';
-  const trustedHTML = options.trustedHTML ?? ((s: string) => s);
   let activeIdx = -1;
 
   function showSuggestions(): void {
@@ -52,7 +50,12 @@ export function initAutocomplete(
     const matches = allTags.filter(t => !existing.has(t) && t.toLowerCase().includes(partial)).slice(0, maxResults);
     if (matches.length === 0) { dropdown.classList.remove('open'); return; }
     activeIdx = matches.findIndex(t => t.toLowerCase() === partial);
-    dropdown.innerHTML = trustedHTML(matches.map((t, i) => `<div class="${itemClass}${i === activeIdx ? ' active' : ''}">${t}</div>`).join('')) as unknown as string;
+    dropdown.replaceChildren(...matches.map((t, i) => {
+      const el = dropdown.ownerDocument.createElement('div');
+      el.className = i === activeIdx ? `${itemClass} active` : itemClass;
+      el.textContent = t;
+      return el;
+    }));
     dropdown.classList.add('open');
   }
 

@@ -1,3 +1,4 @@
+import { drain } from '../core/codec';
 import type { FollowTarget } from '../core/share';
 
 export type Bytes = Uint8Array<ArrayBuffer>;
@@ -59,6 +60,7 @@ export type BackendErrorCode =
   | 'changed'         // a private file differs from the one last held
   | 'checksum'        // bytes differ from Drive's sha256Checksum
   | 'network'         // fetch threw: offline, or a response without CORS
+  | 'toolarge'        // over a decode limit (LIMITS in core/records)
   | 'http';
 
 export class BackendError extends Error {
@@ -80,6 +82,13 @@ export function fileKind(name: string): FileKind {
 
 /** `20261201T093000123Z`: sorts as text, safe in a file name. */
 export const stamp = (ms: number): string => new Date(ms).toISOString().replace(/[-:.]/g, '');
+
+/** The response body, refused as `toolarge` once it passes `max` bytes, before the rest downloads. */
+export async function readCapped(res: Response, max: number, what: string): Promise<Bytes> {
+  const tooLarge = () => new BackendError('toolarge', `${what}: over ${max} bytes`);
+  if (Number(res.headers.get('content-length')) > max) throw tooLarge();
+  return res.body ? drain(res.body, max, tooLarge) : new Uint8Array(await res.arrayBuffer());
+}
 
 export async function sha256Hex(bytes: Uint8Array<ArrayBuffer>): Promise<string> {
   const d = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes));

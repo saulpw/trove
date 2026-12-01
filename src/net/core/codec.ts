@@ -14,8 +14,9 @@ const IV_BYTES = 12;
 const isGzip = (b: Uint8Array) => b.length > 2 && b[0] === 0x1f && b[1] === 0x8b;
 const isSealed = (b: Uint8Array) => b.length > MAGIC.length + IV_BYTES && MAGIC.every((m, i) => b[i] === m);
 
-async function pipe(bytes: Bytes, t: CompressionStream | DecompressionStream, max: number): Promise<Bytes> {
-  const reader = new Blob([bytes]).stream().pipeThrough(t).getReader();
+/** Every chunk of `stream` as one array; past `max` bytes it cancels the rest and throws `tooLarge()`. */
+export async function drain(stream: ReadableStream<Uint8Array>, max: number, tooLarge: () => Error): Promise<Bytes> {
+  const reader = stream.getReader();
   const chunks: Uint8Array[] = [];
   let total = 0;
   for (;;) {
@@ -24,7 +25,7 @@ async function pipe(bytes: Bytes, t: CompressionStream | DecompressionStream, ma
     total += value.length;
     if (total > max) {
       await reader.cancel().catch(() => {});
-      throw new CodecError('toolarge', `over ${max} bytes`);
+      throw tooLarge();
     }
     chunks.push(value);
   }
@@ -33,6 +34,9 @@ async function pipe(bytes: Bytes, t: CompressionStream | DecompressionStream, ma
   for (const c of chunks) { out.set(c, at); at += c.length; }
   return out;
 }
+
+const pipe = (bytes: Bytes, t: CompressionStream | DecompressionStream, max: number): Promise<Bytes> =>
+  drain(new Blob([bytes]).stream().pipeThrough(t), max, () => new CodecError('toolarge', `over ${max} bytes`));
 
 export const gzip = (bytes: Bytes): Promise<Bytes> => pipe(bytes, new CompressionStream('gzip'), Infinity);
 
@@ -93,7 +97,7 @@ export async function decodeOps(bytes: Bytes, key?: CryptoKey, now = Date.now())
 
   const raw = await gunzip(gz, LIMITS.fileBytes);
   try {
-    return parseOps(new TextDecoder().decode(raw), now);
+    return await parseOps(new TextDecoder().decode(raw), now);
   } catch (e) {
     throw e instanceof LimitError ? new CodecError('toolarge', e.message) : e;
   }

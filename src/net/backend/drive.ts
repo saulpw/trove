@@ -1,8 +1,9 @@
+import { LIMITS } from '../core/records';
 import type { FollowTarget } from '../core/share';
 import type { AppConfig, TokenSource } from './google';
 import { KeyBudget, RATE, type BudgetState, type BudgetStore, type RateConfig } from './rate';
 import {
-  BackendError, fileKind, sha256Hex, stamp,
+  BackendError, fileKind, readCapped, sha256Hex, stamp,
   type Account, type Backend, type Bytes, type FileMeta, type Held, type Owner,
 } from './types';
 
@@ -54,7 +55,7 @@ async function send(fetchFn: typeof fetch, url: string, init: RequestInit, what:
   }
 }
 
-const bytesOf = async (res: Response): Promise<Bytes> => new Uint8Array(await res.arrayBuffer());
+const bytesOf = (res: Response, what: string): Promise<Bytes> => readCapped(res, LIMITS.compressedBytes, what);
 
 export interface DriveDeps {
   config: () => Promise<AppConfig>;
@@ -132,6 +133,7 @@ export class DriveBackend implements Backend {
   /** A counted key read, verified against the listing's sha256Checksum. */
   async readFile(src: FollowTarget, file: FileMeta): Promise<Bytes> {
     if (src.kind !== 'drive') throw new BackendError('http', `not a Drive source: ${src.kind}`);
+    if (file.size > LIMITS.compressedBytes) throw new BackendError('toolarge', `${file.name}: ${file.size} bytes, over ${LIMITS.compressedBytes}`);
     const key = await this.key();
     const refused = this.budget.take();
     if (refused) {
@@ -151,7 +153,7 @@ export class DriveBackend implements Backend {
       throw e.code === 'blocked' ? this.latch(file.name) : e;
     }
     this.budget.ok();
-    const bytes = await bytesOf(res);
+    const bytes = await bytesOf(res, file.name);
     if (!file.sha256 || file.sha256 !== await sha256Hex(bytes)) throw new BackendError('checksum', `${file.name}: bytes differ from Drive's checksum`);
     return bytes;
   }
@@ -163,6 +165,7 @@ async function listPages(get: (page: string) => Promise<FileList>): Promise<Driv
   do {
     const r = await get(page);
     out.push(...(r.files ?? []));
+    if (out.length > LIMITS.files) throw new BackendError('toolarge', `folder holds over ${LIMITS.files} files`);
     page = r.nextPageToken ?? '';
   } while (page);
   return out;
@@ -276,7 +279,7 @@ export class DriveOwner implements Owner {
   }
 
   async readPublished(id: string): Promise<Bytes> {
-    return bytesOf(await this.call(`${FILES}/${encodeURIComponent(id)}?alt=media`, {}, 'read published'));
+    return bytesOf(await this.call(`${FILES}/${encodeURIComponent(id)}?alt=media`, {}, 'read published'), 'read published');
   }
 
   private async pub(): Promise<string> {
@@ -322,7 +325,7 @@ export class DriveOwner implements Owner {
   }
 
   async readPrivate(id: string): Promise<Bytes> {
-    return bytesOf(await this.call(`${FILES}/${encodeURIComponent(id)}?alt=media`, {}, 'read private'));
+    return bytesOf(await this.call(`${FILES}/${encodeURIComponent(id)}?alt=media`, {}, 'read private'), 'read private');
   }
 
   /** Drive ignores If-Match and sends no ETag, so the held sha256 is the precondition. */

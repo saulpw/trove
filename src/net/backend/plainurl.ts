@@ -1,8 +1,8 @@
 import { encodeOps } from '../core/codec';
 import { toBase64url } from '../core/b64';
-import { checkRecord, LIMITS, normTag, parseOps, type LinkRec } from '../core/records';
+import { checkRecord, LIMITS, normTag, parseOps, scanJsonl, type LinkRec } from '../core/records';
 import type { FollowTarget } from '../core/share';
-import { BackendError, sha256Hex, type Backend, type Bytes, type FileMeta } from './types';
+import { BackendError, readCapped, sha256Hex, type Backend, type Bytes, type FileMeta } from './types';
 
 interface TroveLine { url?: unknown; added?: unknown; title?: unknown; tags?: unknown; notes?: unknown; thumbnail?: unknown }
 
@@ -28,11 +28,9 @@ async function opId(rec: Omit<LinkRec, 'id'>): Promise<string> {
 /** trove.saul.pw's deduplicated `trove.jsonl` as `link` records; lines that fail validation are dropped. */
 export async function troveToRecords(jsonl: string, now = Date.now()): Promise<LinkRec[]> {
   const out: LinkRec[] = [];
-  for (const line of jsonl.split('\n')) {
-    if (!line.trim()) continue;
-    let r: TroveLine;
-    try { r = JSON.parse(line); } catch { continue; }
-    if (!r || typeof r !== 'object' || typeof r.url !== 'string') continue;
+  await scanJsonl(jsonl, LIMITS.line, async raw => {
+    const r = raw as TroveLine | null;
+    if (!r || typeof r !== 'object' || typeof r.url !== 'string') return;
     const added = typeof r.added === 'string' ? r.added : '';
     const content = {
       type: 'link' as const,
@@ -45,7 +43,7 @@ export async function troveToRecords(jsonl: string, now = Date.now()): Promise<L
     };
     const c = checkRecord({ ...content, id: await opId(content) }, now);
     if (c.ok) out.push(c.rec as LinkRec);
-  }
+  });
   return out;
 }
 
@@ -61,7 +59,7 @@ function isOpsJsonl(text: string): boolean {
 export async function bodyToOps(raw: Bytes, now = Date.now()): Promise<Bytes> {
   if (isGzip(raw)) return raw;
   const text = new TextDecoder().decode(raw);
-  return encodeOps(isOpsJsonl(text) ? parseOps(text, now).records : await troveToRecords(text, now));
+  return encodeOps(isOpsJsonl(text) ? (await parseOps(text, now)).records : await troveToRecords(text, now));
 }
 
 /** A read-only source at one URL (a trove.jsonl or an ops file); each distinct body is one file. */
@@ -82,8 +80,7 @@ export class PlainUrlBackend implements Backend {
       throw new BackendError('network', `${url}: no response (offline, or refused by CORS)`);
     }
     if (!res.ok) throw new BackendError(res.status === 404 ? 'notfound' : 'http', `${url}: HTTP ${res.status}`, { status: res.status });
-    const raw = new Uint8Array(await res.arrayBuffer());
-    if (raw.length > LIMITS.fileBytes) throw new BackendError('http', `${url}: over ${LIMITS.fileBytes} bytes`);
+    const raw = await readCapped(res, LIMITS.fileBytes, url);
     return { id: `url:${(await sha256Hex(raw)).slice(0, 32)}`, raw };
   }
 

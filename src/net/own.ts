@@ -1,6 +1,6 @@
-import { CodecError, decodeOps, encodeOps, exportKey, generateKey, importKey } from './core/codec';
+import { CodecError, decodeOps, encodeOps, exportKey, generateKey, gunzip, gzip, importKey } from './core/codec';
 import {
-  checkRecord, LIMITS, newOpId,
+  checkRecord, LIMITS, LimitError, newOpId, scanJsonl,
   type AliasRec, type DeleteRec, type LinkRec, type MetaRec, type Rec, type SaveRec, type Vote, type VoteRec,
 } from './core/records';
 import { formatFollow, parseFollow, sourceId, type FollowTarget } from './core/share';
@@ -133,31 +133,23 @@ export function compactRecords(recs: Iterable<Rec>): Rec[] {
   });
 }
 
-async function gzipText(text: string): Promise<Bytes> {
-  return new Uint8Array(await new Response(new Blob([text]).stream().pipeThrough(new CompressionStream('gzip'))).arrayBuffer());
-}
-
 async function decodePrivate(bytes: Bytes): Promise<PrivRec[]> {
   if (bytes.length > LIMITS.compressedBytes) throw new CodecError('toolarge', 'private file too large');
-  let text: string;
-  try {
-    text = await new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'))).text();
-  } catch {
-    throw new CodecError('format', 'bad gzip data');
-  }
+  const text = new TextDecoder().decode(await gunzip(bytes, LIMITS.fileBytes));
   const out: PrivRec[] = [];
-  for (const line of text.split('\n').slice(0, LIMITS.records)) {
-    if (!line.trim() || line.length > LIMITS.line) continue;
-    try {
-      const r = checkPrivate(JSON.parse(line));
+  try {
+    await scanJsonl(text, LIMITS.line, raw => {
+      const r = checkPrivate(raw);
       if (r) out.push(r);
-    } catch { /* bad line */ }
+    });
+  } catch (e) {
+    throw e instanceof LimitError ? new CodecError('toolarge', e.message) : e;
   }
   return out;
 }
 
 const encodePrivate = (recs: readonly PrivRec[]): Promise<Bytes> =>
-  gzipText(recs.map(r => JSON.stringify(r)).join('\n') + '\n');
+  gzip(new TextEncoder().encode(recs.map(r => JSON.stringify(r)).join('\n') + '\n'));
 
 /** One place op files live: the public folder or appDataFolder. */
 interface Space<R> {

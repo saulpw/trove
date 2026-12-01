@@ -1,6 +1,6 @@
 import { BackendError, sha256Hex, stamp, type Bytes, type FileMeta, type Owner } from './backend/types';
-import { gunzip, gzip } from './core/codec';
-import { checkRecord, LIMITS, type Rec } from './core/records';
+import { CodecError, gunzip, gzip } from './core/codec';
+import { checkRecord, LIMITS, LimitError, scanJsonl, type Rec } from './core/records';
 import { formatFollow, parseFollow, sourceId } from './core/share';
 import { compactRecords } from './own';
 import type { SourceDump } from './sync';
@@ -19,6 +19,8 @@ export const ARCHIVE = {
   /** unreferenced chunks younger than this may belong to another device's backup in progress */
   orphanMs: DAY,
   tries: 3,
+  /** an index naming more is refused rather than half read, so a backup never drops the rest */
+  maxChunks: 64,
 };
 
 /** A source in the archive: `records` is what its files held at backup, `past` what it no longer publishes. */
@@ -62,12 +64,12 @@ const isChunkRef = (c: unknown): c is ChunkRef => {
 
 const byTsId = (a: Rec, b: Rec): number => a.ts - b.ts || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
 
-function headerOf(raw: Record<string, unknown>): ArchivedSource | null {
+function headerOf(raw: Record<string, unknown>, now: number): ArchivedSource | null {
   const target = typeof raw.follow === 'string' ? parseFollow(raw.follow) : null;
   if (!target || raw.source !== sourceId(target)) return null;
   const listing = Array.isArray(raw.listing) ? raw.listing.filter(isMeta) : [];
   const covered = Array.isArray(raw.covered) ? raw.covered.filter((x): x is string => typeof x === 'string') : [];
-  const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : 0);
+  const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? Math.min(Math.max(0, v), now) : 0);
   return {
     id: raw.source, target, listing, listedAt: num(raw.listedAt), changedAt: num(raw.changedAt), covered,
     records: [], past: [], vanished: raw.vanished === true,
@@ -75,16 +77,14 @@ function headerOf(raw: Record<string, unknown>): ArchivedSource | null {
 }
 
 /** Merge one chunk's lines into `into`; a source split across chunks repeats its header. */
-function parseChunk(jsonl: string, into: Map<string, ArchivedSource>, now: number): void {
+async function parseChunk(jsonl: string, into: Map<string, ArchivedSource>, now: number): Promise<void> {
   let cur: ArchivedSource | null = null;
   let section: 'records' | 'past' = 'records';
-  for (const line of jsonl.split('\n')) {
-    if (!line.trim() || line.length > ARCHIVE.lineBytes) continue;
-    let raw: Record<string, unknown>;
-    try { raw = JSON.parse(line); } catch { continue; }
-    if (!raw || typeof raw !== 'object') continue;
+  await scanJsonl(jsonl, ARCHIVE.lineBytes, (json, line) => {
+    const raw = json as Record<string, unknown> | null;
+    if (!raw || typeof raw !== 'object') return;
     if (raw.type === 'source') {
-      const h = headerOf(raw);
+      const h = headerOf(raw, now);
       cur = h && (into.get(h.id) ?? h);
       if (cur && h && h.listedAt > cur.listedAt) Object.assign(cur, { ...h, records: cur.records, past: cur.past });
       if (cur) into.set(cur.id, cur);
@@ -95,7 +95,7 @@ function parseChunk(jsonl: string, into: Map<string, ArchivedSource>, now: numbe
       const c = checkRecord(raw, now);
       if (c.ok) cur[section].push(c.rec);
     }
-  }
+  });
 }
 
 const headerLine = (s: ArchivedSource): string => JSON.stringify({
@@ -155,11 +155,14 @@ export class Archive {
         for (const f of indexes) {
           const ix = await this.readIndex(f);
           if (!ix) continue;
+          if (ix.chunks.length > ARCHIVE.maxChunks) throw new CodecError('toolarge', `archive index names ${ix.chunks.length} chunks`);
           index ??= ix;
           for (const c of ix.chunks) {
             named.add(c.id);
             const raw = await gunzip(await this.owner.readPrivate(c.id), LIMITS.fileBytes);
-            parseChunk(new TextDecoder().decode(raw), sources, this.now());
+            await parseChunk(new TextDecoder().decode(raw), sources, this.now()).catch(e => {
+              throw e instanceof LimitError ? new CodecError('toolarge', `${c.name}: ${e.message}`) : e;
+            });
           }
         }
         return { indexes, index, named, sources, files };

@@ -31,10 +31,17 @@ export const LIMITS = {
   tags: 50,
   via: 256,
   line: 16 * 1024,
+  /** lines per file, and records per source across its files */
   records: 100_000,
   fileBytes: 16 * 1024 * 1024,
   compressedBytes: 4 * 1024 * 1024,
+  /** files in one source's listing, and their total listed size */
+  files: 1000,
+  sourceBytes: 32 * 1024 * 1024,
   futureMs: 86_400_000,
+  /** parse work between yields to the page, and in all for one file */
+  sliceMs: 10,
+  parseMs: 5000,
 };
 
 const ID_RE = /^[A-Za-z0-9_-]{8,64}$/;
@@ -183,22 +190,46 @@ export interface Parsed { records: Rec[]; rejected: number }
 
 export class LimitError extends Error {}
 
-/** Parse JSONL, dropping bad lines; a file over LIMITS.records or LIMITS.fileBytes throws LimitError. */
-export function parseOps(jsonl: string, now = Date.now()): Parsed {
-  if (jsonl.length > LIMITS.fileBytes) throw new LimitError('file too large');
-  const records: Rec[] = [];
+const tick = (): number => globalThis.performance?.now() ?? Date.now();
+const yieldToPage = (): Promise<void> => new Promise(r => setTimeout(r, 0));
+
+/** Each JSON line of `text` to `each`, yielding to the page every LIMITS.sliceMs.  -> lines rejected (over `maxLine`, not JSON); LimitError past the file limits. */
+export async function scanJsonl(text: string, maxLine: number, each: (raw: unknown, line: string) => void | Promise<void>): Promise<number> {
+  if (text.length > LIMITS.fileBytes) throw new LimitError('file too large');
   let rejected = 0;
   let lines = 0;
-  for (const line of jsonl.split('\n')) {
+  let busy = 0;
+  let from = tick();
+  for (const line of text.split('\n')) {
     if (!line.trim()) continue;
     if (++lines > LIMITS.records) throw new LimitError('too many records');
-    if (line.length > LIMITS.line) { rejected++; continue; }
+    if ((lines & 63) === 0) {
+      const t = tick();
+      if (busy + t - from > LIMITS.parseMs) throw new LimitError('took too long to read');
+      if (t - from > LIMITS.sliceMs) {
+        busy += t - from;
+        await yieldToPage();
+        from = tick();
+      }
+    }
+    if (line.length > maxLine) { rejected++; continue; }
     let raw: unknown;
     try { raw = JSON.parse(line); } catch { rejected++; continue; }
-    const c = checkRecord(raw, now);
-    if (c.ok) records.push(c.rec); else rejected++;
+    const p = each(raw, line);
+    if (p) await p;
   }
-  return { records, rejected };
+  return rejected;
+}
+
+/** Parse JSONL, dropping bad lines; a file over LIMITS.records, LIMITS.fileBytes, or LIMITS.parseMs throws LimitError. */
+export async function parseOps(jsonl: string, now = Date.now()): Promise<Parsed> {
+  const records: Rec[] = [];
+  let invalid = 0;
+  const rejected = await scanJsonl(jsonl, LIMITS.line, raw => {
+    const c = checkRecord(raw, now);
+    if (c.ok) records.push(c.rec); else invalid++;
+  });
+  return { records, rejected: rejected + invalid };
 }
 
 export const formatOps = (records: readonly Rec[]): string =>

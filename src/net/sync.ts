@@ -3,7 +3,7 @@ import { limiter } from './backend/rate';
 import { BackendError, type Backend, type Bytes, type FileMeta } from './backend/types';
 import { decodeOps, encodeOps, importKey } from './core/codec';
 import { fold, type Folded, type SourceOps } from './core/fold';
-import type { Rec } from './core/records';
+import { LIMITS, type Rec } from './core/records';
 import { sourceId, type FollowTarget } from './core/share';
 
 const HOUR = 3_600_000;
@@ -350,7 +350,11 @@ export class SyncEngine {
     const t = s.state.target;
     try {
       const key = id !== seedId(s.state.id) && t.kind === 'drive' && t.key ? await (s.key ??= importKey(t.key)) : undefined;
-      s.files.set(id, await decodeOps(bytes, key, this.clock.now()));
+      const got = await decodeOps(bytes, key, this.clock.now());
+      let held = got.records.length;
+      for (const [fid, f] of s.files) if (fid !== id) held += f.records.length;
+      if (held > LIMITS.records) throw new Error(`source holds over ${LIMITS.records} records`);
+      s.files.set(id, got);
     } catch (e) {
       s.files.set(id, { records: [], rejected: 0, error: (e as Error).message });
     }
@@ -386,6 +390,10 @@ export class SyncEngine {
     try {
       const listing = await this.backend.listSource(st.target);
       if (!this.live(s)) return;
+      const bytes = listing.reduce((n, f) => n + f.size, 0);
+      if (listing.length > LIMITS.files || bytes > LIMITS.sourceBytes) {
+        throw new BackendError('toolarge', `source lists ${listing.length} files, ${bytes} bytes; over the limit`);
+      }
       const now = this.clock.now();
       const ids = new Set(listing.map(f => f.id));
       if (!st.listedAt) st.changedAt = Math.min(now, newestModified(listing) || now);

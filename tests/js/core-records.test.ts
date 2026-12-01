@@ -71,11 +71,11 @@ test('invalid records are rejected', () => {
   rejects({ ...base, type: 'save', url: 'https://a.com/' }, 'via');
 });
 
-test('parseOps skips bad lines and enforces record and line limits', () => {
+test('parseOps skips bad lines and enforces record and line limits', async () => {
   const good = JSON.stringify({ ...base, type: 'delete', url: 'https://a.com/' });
   const longLine = JSON.stringify({ ...base, type: 'link', url: 'https://a.com/', tags: '', pad: 'x'.repeat(LIMITS.line) });
-  const { records, rejected } = parseOps([good, '{not json', '', JSON.stringify({ type: 'link' }), longLine, good].join('\n'), NOW);
+  const { records, rejected } = await parseOps([good, '{not json', '', JSON.stringify({ type: 'link' }), longLine, good].join('\n'), NOW);
   assert.equal(records.length, 2);
   assert.equal(rejected, 3);
-  assert.throws(() => parseOps(Array(LIMITS.records + 1).fill('{}').join('\n'), NOW), LimitError);
+  await assert.rejects(parseOps(Array(LIMITS.records + 1).fill('{}').join('\n'), NOW), LimitError);
 });

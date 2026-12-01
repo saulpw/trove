@@ -153,7 +153,7 @@ declare var __TROVE_PASS__: string;
   const tagsInput = $('tw-tags') as HTMLInputElement;
   const dropdown = $('tw-suggestions') as HTMLElement;
 
-  initAutocomplete(tagsInput, dropdown, () => allTags, { maxResults: 8, trustedHTML: (s) => tt.createHTML(s) as unknown as string });
+  initAutocomplete(tagsInput, dropdown, () => allTags, { maxResults: 8 });
 
   // Enter key submits
   panel.addEventListener('keydown', (e) => {
