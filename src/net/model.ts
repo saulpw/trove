@@ -143,16 +143,19 @@ export function ratingsToVotes(raw: string | null): { url: string; v: Vote }[] {
   return out;
 }
 
-/** Tags on followed sources' live links, most used first; the owner's own tags are left to the caller. */
-export function followTagNames(f: Folded, max = 2000): string[] {
-  const n = new Map<string, number>();
+/** Tags on live links for autocomplete: the owner's first, then followed sources', each most used first. */
+export function tagsInUse(f: Folded, max = 2000): string[] {
+  const mine = new Map<string, number>();
+  const theirs = new Map<string, number>();
   for (const byAuthor of f.entries.values()) {
     for (const e of byAuthor.values()) {
-      if (e.deleted || e.author === SELF) continue;
+      if (e.deleted) continue;
+      const n = e.author === SELF ? mine : theirs;
       for (const t of splitTags(e.rec.tags)) n.set(t, (n.get(t) ?? 0) + 1);
     }
   }
-  return [...n].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).slice(0, max).map(([t]) => t);
+  const ranked = (n: Map<string, number>) => [...n].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).map(([t]) => t);
+  return [...new Set([...ranked(mine), ...ranked(theirs)])].slice(0, max);
 }
 
 /** Tags in use, most used first, for autocomplete. */

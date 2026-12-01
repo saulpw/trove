@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { fold } from '../../src/net/core/fold';
 import { aliasTargets, ownGroups, suggestionGroups, tagGroup } from '../../src/net/alias-model';
-import { expandFor, followTagNames, netLinks, sourceLabel, vocabSources } from '../../src/net/model';
+import { expandFor, netLinks, sourceLabel, tagsInUse, vocabSources } from '../../src/net/model';
 import { SELF } from '../../src/net/sync';
 import type { FollowTarget } from '../../src/net/core/share';
 import { alias, del, link, src, U } from './core-fixtures';
@@ -100,11 +100,11 @@ test('targets from checkboxes and typed text: deduped, self dropped, bad tags re
   assert.equal(aliasTargets('vidya', ['games'], 'a/b'), null);
 });
 
-test('follow tags for autocomplete: follows\' live links only, most used first', () => {
+test('tags for autocomplete: live links only, the owner\'s first, then follows\', each most used first', () => {
   const f = fold([
     src(A, [link('a', 'games retro', t0), link('b', 'games', t0), link('c', 'dead', t0), del('c', t0 + 1)], A),
     src(SELF, [link('m', 'mine', t0)], SELF),
   ]);
-  assert.deepEqual(followTagNames(f), ['games', 'retro']);
-  assert.deepEqual(followTagNames(f, 1), ['games']);
+  assert.deepEqual(tagsInUse(f), ['mine', 'games', 'retro']);
+  assert.deepEqual(tagsInUse(f, 2), ['mine', 'games']);
 });

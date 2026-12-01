@@ -32,16 +32,16 @@ export function rememberedUser(kv: KV | null): Pick<GisDeps, 'user' | 'onUser'> 
   };
 }
 
-const FOLLOW_TAGS_KEY = 'trove-net-follow-tags';
+const TAGS_KEY = 'trove-net-follow-tags';
 
-/** Tags the owner's follows use, left by the app for the add popup's autocomplete. */
-export function rememberFollowTags(kv: KV | null, tags: readonly string[]): void {
-  try { kv?.setItem(FOLLOW_TAGS_KEY, JSON.stringify(tags)); } catch { /* storage full or blocked */ }
+/** Tags the owner and their follows use, left by the app for the add popup's autocomplete. */
+export function rememberTags(kv: KV | null, tags: readonly string[]): void {
+  try { kv?.setItem(TAGS_KEY, JSON.stringify(tags)); } catch { /* storage full or blocked */ }
 }
 
-export function followTags(kv: KV | null): string[] {
+export function rememberedTags(kv: KV | null): string[] {
   try {
-    const raw = JSON.parse(kv?.getItem(FOLLOW_TAGS_KEY) ?? '[]');
+    const raw = JSON.parse(kv?.getItem(TAGS_KEY) ?? '[]');
     return Array.isArray(raw) ? raw.filter((t): t is string => typeof t === 'string') : [];
   } catch {
     return [];

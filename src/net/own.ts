@@ -14,6 +14,7 @@ const PUBLISHED = 'published';
 export const COMPACT_AT = { files: 50, bytes: 512 * 1024 };
 export const DEBOUNCE_MS = 2000;
 export const ROTATION_CHECK_MS = 10 * 60_000;
+export const RETIRE_AFTER_MS = 30 * 60_000;
 
 /** The slice of `localStorage` the device ID needs. */
 export interface KV { getItem(key: string): string | null; setItem(key: string, value: string): void }
@@ -267,6 +268,13 @@ export class OwnTrove {
     return t;
   }
 
+  /** For the add popup: private state only (the pinned folder and key), so appending downloads nothing published. */
+  static async openToAppend(owner: Owner, interactive: boolean, opts: OwnOptions = {}): Promise<OwnTrove> {
+    const t = new OwnTrove(owner, await owner.connect(interactive), opts);
+    await t.serial(() => t.checkRotation());
+    return t;
+  }
+
   private constructor(private owner: Owner, public account: Account, private opts: OwnOptions) {
     this.now = opts.now ?? Date.now;
     this.limits = opts.compactAt ?? COMPACT_AT;
@@ -312,15 +320,32 @@ export class OwnTrove {
     });
   }
 
-  /** The private record of the current folder pins it on every device; `retired` is the folder it replaced. */
-  private async checkRotation(): Promise<void> {
+  /** The latest `published` setting pins the current folder on every device; `retired` is the folder it replaced. */
+  private pin(): SettingRec | undefined {
+    let pin: SettingRec | undefined;
+    for (const r of this.priv.recs.values()) if (r.type === 'setting' && r.name === PUBLISHED && (!pin || newer(r, pin))) pin = r;
+    return pin;
+  }
+
+  /** Re-read private state and follow the pin; the replaced folder is trashed only once the pin is old.  -> private state changed */
+  private async checkRotation(): Promise<boolean> {
     this.checkedAt = this.now();
+    const before = { recs: this.priv.recs.size, folder: this.account.folderId };
     await this.priv.load();
-    const p = this.setting(PUBLISHED) as { folderId?: unknown; key?: unknown; retired?: unknown } | undefined;
-    if (typeof p?.folderId !== 'string') return;
-    if (p.folderId !== this.account.folderId) this.moveTo(await this.owner.connect(false, p.folderId));
-    await this.useKey(p.folderId === this.account.folderId && typeof p.key === 'string' ? p.key : '');
-    if (typeof p.retired === 'string') await this.retire(p.retired);
+    const pin = this.pin();
+    const p = pin?.value as { folderId?: unknown; key?: unknown; retired?: unknown } | undefined;
+    if (pin && typeof p?.folderId === 'string') {
+      const key = typeof p.key === 'string' ? p.key : '';
+      if (p.folderId !== this.account.folderId) {
+        const account = await this.owner.connect(false, p.folderId);
+        await this.useKey(account.folderId === p.folderId ? key : '');
+        await this.moveTo(account);
+      } else {
+        await this.useKey(key);
+      }
+      if (typeof p.retired === 'string' && this.now() - pin.ts >= RETIRE_AFTER_MS) await this.retire(p.retired);
+    }
+    return this.priv.recs.size !== before.recs || this.account.folderId !== before.folder;
   }
 
   private async retire(folderId: string): Promise<void> {
@@ -329,15 +354,19 @@ export class OwnTrove {
     this.retired.add(folderId);
   }
 
-  /** Another device rotated, or this one did: the records move along, the read files stay behind. */
-  private moveTo(account: Account): void {
+  /** Another device rotated, or this one did: whatever the new folder lacks is queued for it, so ops written late to the old one survive. */
+  private async moveTo(account: Account): Promise<void> {
     if (account.folderId === this.account.folderId) return;
     const pending = this.pub.pending;
-    const recs = [...this.pub.recs.values()];
+    const carried = [...this.pub.recs.values()];
     this.account = account;
     this.pub = this.publishedLog();
-    for (const r of recs) this.pub.recs.set(r.id, r);
-    this.pub.pending = pending;
+    if (!carried.length) return;
+    await this.pub.load();
+    const skip = new Set([...this.pub.recs.keys(), ...pending.map(r => r.id)]);
+    const lacking = compactRecords([...this.pub.recs.values(), ...carried]).filter(r => !skip.has(r.id));
+    for (const r of carried) this.pub.recs.set(r.id, r);
+    this.pub.pending = [...pending, ...lacking, ...this.pub.pending];
   }
 
   private async useKey(key: string): Promise<void> {
@@ -438,7 +467,7 @@ export class OwnTrove {
   flush(): Promise<void> {
     if (this.timer) { clearTimeout(this.timer); this.timer = null; }
     return this.serial(async () => {
-      if (this.now() - this.checkedAt > ROTATION_CHECK_MS) await this.checkRotation();
+      if (this.now() - this.checkedAt > ROTATION_CHECK_MS && await this.checkRotation()) this.notify();
       await this.priv.flush();
       await this.pub.flush();
       await this.priv.compact();
@@ -453,20 +482,20 @@ export class OwnTrove {
     });
   }
 
-  /** Revocation: republish to a fresh folder with a new key or none, pin it, then trash the old one. */
+  /** Revocation: republish everything to a fresh folder with a new key or none and pin it; the old folder goes RETIRE_AFTER_MS later. */
   async rotate(encrypt: boolean): Promise<FollowTarget> {
     await this.flush();
     return this.serial(async () => {
+      await this.pub.load();
       const key = encrypt ? await exportKey(await generateKey()) : '';
       const old = this.account.folderId;
-      this.moveTo(await this.owner.newPublished());
+      const account = await this.owner.newPublished();
       await this.useKey(key);
-      this.pub.pending = compactRecords(this.pub.recs.values());
+      await this.moveTo(account);
       this.notify();
       await this.pub.flush();
       this.priv.add({ type: 'setting', id: newOpId(), ts: this.now(), name: PUBLISHED, value: { folderId: this.account.folderId, key, retired: old } });
       await this.priv.flush();
-      await this.retire(old);
       return this.target;
     });
   }

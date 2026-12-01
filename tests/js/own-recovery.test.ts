@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { decodeOps } from '../../src/net/core/codec';
 import { parseFollow } from '../../src/net/core/share';
 import { BackendError } from '../../src/net/backend/types';
+import { OwnTrove, RETIRE_AFTER_MS } from '../../src/net/own';
 import { account, device, followerView, memKV, urls } from './own-helpers';
 
 test('second device: two devices append concurrently, a third recovers both, merged by op ID', async () => {
@@ -46,7 +47,7 @@ test('a device ID sticks to its browser across sessions', async () => {
   assert.notEqual(a.device, first.device);
 });
 
-test('encryption toggle rotates: new folder and key, old folder trashed, other devices follow along', async () => {
+test('encryption toggle rotates: new folder and key, old folder kept a while, other devices follow along', async () => {
   const acct = account();
   const laptop = await device(acct);
   laptop.addLink({ url: 'https://a.example/', tags: 'x' });
@@ -58,7 +59,7 @@ test('encryption toggle rotates: new folder and key, old folder trashed, other d
   const t = await laptop.rotate(true);
   assert.equal(laptop.encrypted, true);
   assert.ok(t.kind === 'drive' && t.key && t.folderId !== (old.kind === 'drive' && old.folderId));
-  await assert.rejects(acct.b.listSource(old), /no folder/);
+  assert.deepEqual(urls((await followerView(acct.b, old)).values()), ['https://a.example/'], 'the old folder stays until the pin is old');
   assert.deepEqual(parseFollow(laptop.followLink('https://app.example/')), t);
 
   assert.deepEqual(urls((await followerView(acct.b, t)).values()), ['https://a.example/']);
@@ -91,19 +92,74 @@ test('own reads use the owner token, so Google blocking anonymous downloads does
   assert.deepEqual(urls((await device(acct)).records()), ['https://a.example/']);
 });
 
-test('rotation keeps the old folder until the new one is pinned; a failed trash is finished by the next refresh', async () => {
+test('the old folder is trashed once the pin is RETIRE_AFTER_MS old; a failed trash is retried by the next refresh', async () => {
   const acct = account();
   const laptop = await device(acct);
   laptop.addLink({ url: 'https://a.example/', tags: 'x' });
   await laptop.flush();
   const old = laptop.target;
-  acct.b.failNext('write', new BackendError('network'), { match: 'fake-published-folder' });
-  await assert.rejects(laptop.rotate(true), (e: BackendError) => e.code === 'network');
+  await laptop.rotate(true);
+  await laptop.refresh();
   assert.deepEqual(urls((await followerView(acct.b, old)).values()), ['https://a.example/']);
-  assert.deepEqual(urls((await followerView(acct.b, laptop.target)).values()), ['https://a.example/']);
-  const phone = await device(acct);
-  assert.deepEqual(phone.target, laptop.target);
+  acct.clock.t += RETIRE_AFTER_MS;
+  acct.b.failNext('write', new BackendError('network'), { match: 'fake-published-folder' });
+  await assert.rejects(laptop.refresh(), (e: BackendError) => e.code === 'network');
+  assert.deepEqual(urls((await followerView(acct.b, old)).values()), ['https://a.example/']);
+  await laptop.refresh();
   await assert.rejects(acct.b.listSource(old), /no folder/);
+});
+
+test('rotation first reads what other devices wrote since its last load', async () => {
+  const acct = account();
+  const laptop = await device(acct);
+  const phone = await device(acct);
+  phone.addLink({ url: 'https://phone.example/', tags: 'x' });
+  await phone.flush();
+  const t = await laptop.rotate(true);
+  assert.deepEqual(urls((await followerView(acct.b, t)).values()), ['https://phone.example/']);
+});
+
+test('a device that wrote to the old folder before noticing the rotation carries those records over', async () => {
+  const acct = account();
+  const laptop = await device(acct);
+  const phone = await device(acct);
+  const t = await laptop.rotate(false);
+  phone.addLink({ url: 'https://late.example/', tags: 'x' });
+  await phone.flush();
+  assert.deepEqual(urls((await followerView(acct.b, t)).values()), []);
+  await phone.refresh();
+  await phone.flush();
+  assert.deepEqual(phone.target, t);
+  assert.deepEqual(urls((await followerView(acct.b, t)).values()), ['https://late.example/']);
+});
+
+test('a rotation check before a flush reports private changes from other devices', async () => {
+  const acct = account();
+  const laptop = await device(acct);
+  const phone = await device(acct);
+  let told = 0;
+  phone.subscribe(() => told++);
+  laptop.follow({ kind: 'drive', folderId: 'alice-folder-0001' });
+  await laptop.flush();
+  acct.clock.t += 11 * 60_000;
+  await phone.flush();
+  assert.equal(told, 1);
+  assert.equal(phone.follows().length, 1);
+});
+
+test('append mode reads only private state, writes to the pinned folder, and never downloads published files', async () => {
+  const acct = account();
+  const laptop = await device(acct);
+  laptop.addLink({ url: 'https://a.example/', tags: 'x' });
+  await laptop.flush();
+  const t = await laptop.rotate(true);
+  const calls = acct.b.calls.length;
+  const popup = await OwnTrove.openToAppend(acct.owner.device(), true, { storage: memKV(), now: acct.now, debounceMs: 60_000 });
+  assert.deepEqual(popup.target, t);
+  popup.addLink({ url: 'https://b.example/', tags: 'y' });
+  await popup.flush();
+  assert.deepEqual(acct.b.calls.slice(calls).filter(c => c.op === 'readown'), []);
+  assert.deepEqual(urls((await followerView(acct.b, t)).values()), ['https://a.example/', 'https://b.example/']);
 });
 
 test('a stale device notices a rotation before a flush, at most every ten minutes', async () => {

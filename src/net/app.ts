@@ -14,11 +14,11 @@ import { initAliasPanel } from './alias-panel';
 import { renderNetCards } from './cards';
 import { FOLLOWS_KEY, LocalFollows, NAMES_KEY, withVocab, type Follows } from './follows';
 import {
-  BASE, FOLLOWS_PATH, VOCAB_PATH, appPath, expandFor, followTagNames, myVotes, nextVote, progress, ratingsOf, ratingsToVotes, saveFields,
-  sourceLabel, sourceLine, tagNames, voteTags, type NetLink,
+  BASE, FOLLOWS_PATH, VOCAB_PATH, appPath, expandFor, myVotes, nextVote, progress, ratingsOf, ratingsToVotes, saveFields,
+  sourceLabel, sourceLine, tagNames, tagsInUse, voteTags, type NetLink,
 } from './model';
-import { NAME_MAX, OwnTrove } from './own';
-import { CHANNEL, rememberFollowTags, rememberedUser, storage } from './session';
+import { NAME_MAX, OwnTrove, ROTATION_CHECK_MS } from './own';
+import { CHANNEL, rememberedUser, rememberTags, storage } from './session';
 import { SELF, SyncEngine, type SyncStatus } from './sync';
 
 const RATINGS_KEY = 'trove_ratings';
@@ -327,11 +327,16 @@ function bookmarkletHref(): string {
   return `javascript:void((function(){var __TROVE_ADD__=${JSON.stringify(add)};${bookmarkletCode}})())`;
 }
 
+/** Own state changes on other devices (follows, a rotation) only show up on a re-read. */
+function refreshOwn(): void {
+  own?.refresh().catch(e => console.error('refresh:', e));
+}
+
 function initChannel(): void {
   if (typeof BroadcastChannel === 'undefined') return;
   new BroadcastChannel(CHANNEL).onmessage = () => {
     if (fake && kv) reloadDemo(backend as FakeBackend, kv);
-    void own?.refresh();
+    refreshOwn();
   };
 }
 
@@ -392,7 +397,9 @@ function wire(): void {
   window.addEventListener('popstate', () => { showingHidden = false; render(); });
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'hidden') own?.flush().catch(e => console.error('flush:', e));
+    else refreshOwn();
   });
+  setInterval(refreshOwn, ROTATION_CHECK_MS);
   $('search-input').addEventListener('input', render);
   for (const id of ['sort-select', 'time-filter-select']) $(id).addEventListener('change', render);
   $('follow-form').addEventListener('submit', e => { e.preventDefault(); followInput($<HTMLInputElement>('follow-input').value); });
@@ -423,7 +430,7 @@ async function main(): Promise<void> {
   engine.subscribe(e => {
     if (e.type === 'fold') {
       folded = e.folded;
-      rememberFollowTags(kv, followTagNames(folded));
+      rememberTags(kv, tagsInUse(folded));
       render();
       return;
     }
