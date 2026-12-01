@@ -7,7 +7,7 @@ signed-out follow, cold-start progress, connect, vote (root and tag page),
 save, the share panel and encryption rotation, the Google block notice, the
 bookmarklet popup add (with follows' tags in autocomplete), unfollow, a
 vocabulary follow, "treat as..." aliases, alias suggestions, source
-nicknames, and the community archive (back up now, a vanished source kept
+nicknames, sign-out, and the community archive (back up now, a vanished source kept
 in the archive view).  Also checks the built TAGS.md vocabulary file.
 Checks the CSP header on every /net/ page, and fails on any CSP violation or page error.  With an output
 directory, saves desktop and phone screenshots there.
@@ -334,6 +334,18 @@ def check(run):
         pg.click("#share-close")
         pg.click("#aliases-btn")
         run.shot("16-phone-aliases")
+        pg.click("#alias-close")
+        pg.set_viewport_size(DESKTOP)
+
+    print("sign out: back to read-only, nothing of the account left on the page")
+    pg.click('h1 a[data-nav=""]')
+    expect(run.card(nethack)).to_be_visible(timeout=10000)
+    pg.click("#signout-btn")
+    expect(pg.locator("#readonly-note")).to_be_visible(timeout=10000)
+    expect(pg.locator("#connect-btn")).to_be_visible()
+    expect(pg.locator("#account")).to_be_hidden()
+    expect(pg.locator("#links .link")).to_have_count(0)
+    assert pg.evaluate("() => JSON.parse(localStorage.getItem('trove-net-fake:trove-net-follow-tags') || '[]').length === 0")
 
 
 def check_vocab(root):

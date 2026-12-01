@@ -3,6 +3,9 @@ import type { KV } from './own';
 
 const USER_KEY = 'trove-net-user';
 
+/** trove.saul.pw's ratings were imported as votes into the signed-in account. */
+export const IMPORTED_KEY = 'trove-net-ratings-imported';
+
 /** Tabs of the app tell each other the owner's trove changed (the add popup's writes). */
 export const CHANNEL = 'trove-net';
 
@@ -45,5 +48,12 @@ export function rememberedTags(kv: KV | null): string[] {
     return Array.isArray(raw) ? raw.filter((t): t is string => typeof t === 'string') : [];
   } catch {
     return [];
+  }
+}
+
+/** Sign-out: what belongs to the account goes; the device ID and the signed-out follows stay. */
+export function forgetAccount(kv: KV | null): void {
+  for (const k of [USER_KEY, IMPORTED_KEY, TAGS_KEY]) {
+    try { kv?.setItem(k, ''); } catch { /* storage blocked */ }
   }
 }

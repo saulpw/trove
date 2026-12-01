@@ -49,6 +49,8 @@ export interface Backend extends Reader {
   readonly owner: Owner | null;
   /** Load sign-in ahead of a click, so the popup opens inside the click's activation. */
   warm?(): void;
+  /** Forget the token and the remembered account. */
+  signOut?(): void;
 }
 
 export type BackendErrorCode =

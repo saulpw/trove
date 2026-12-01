@@ -91,6 +91,11 @@ export class FakeBackend implements Backend {
     this.failures.push({ op, match, error, times });
   }
 
+  signOut(): void {
+    this.owner.signedIn = false;
+    this.onWrite?.();
+  }
+
   /** Reads throw `blocked` with the time left until `ms` from now passes, as Google's latch does. */
   blockFor(ms: number): void { this.blockedUntil = this.now() + ms; }
 

@@ -88,6 +88,15 @@ export function idbStore(name = DB_NAME): Promise<Store> {
   });
 }
 
+/** Drop the whole cache, as sign-out does: what one account follows must not show to the next. */
+export function deleteStore(name = DB_NAME): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const req = indexedDB.deleteDatabase(name);
+    req.onsuccess = () => resolve();
+    req.onerror = () => reject(req.error);
+  });
+}
+
 /** Ask the browser not to evict the cache under storage pressure; false when it declines or can't. */
 export async function requestPersist(): Promise<boolean> {
   const s = globalThis.navigator?.storage;

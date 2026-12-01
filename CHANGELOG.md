@@ -2,6 +2,8 @@
 
 ## 2026-12-01
 
+- The networked app has a "sign out" button.  It saves pending changes, forgets the Google account, and clears the remembered tags, the ratings-import mark, and the downloaded cache, so a second account in the same browser starts clean.
+
 - Connecting Drive after following troves while signed out keeps what was already downloaded instead of clearing the cache and downloading it all again.
 
 - Archive view: when a plain-URL source edits a link (same date, new content), the edit shows rather than whichever version sorted last.

@@ -2,7 +2,7 @@ import bookmarkletCode from '../../_build/net/bookmarklet-code.txt';
 import { filterLinksByTime, searchLinks, sortLinks, splitByRating, tagFiltersFromPath } from '../filter';
 import { esc } from '../render';
 import { handleAddTagClick, initSidebarTagMenu, initTagMenu, renderTagSidebar, setTagHost } from '../tags';
-import { Cache, idbStore, memoryStore, requestPersist } from './backend/cache';
+import { Cache, deleteStore, idbStore, memoryStore, requestPersist } from './backend/cache';
 import { DEMO_FOLLOWS, DEMO_STORAGE_KEY, reloadDemo, type FakeBackend } from './backend/fake';
 import { createBackend, isFake } from './backend/index';
 import { BUDGET_KEY } from './backend/rate';
@@ -18,11 +18,11 @@ import {
   sourceLabel, sourceLine, tagNames, tagsInUse, voteTags, type NetLink,
 } from './model';
 import { NAME_MAX, OwnTrove, ROTATION_CHECK_MS } from './own';
-import { CHANNEL, rememberedUser, rememberTags, storage } from './session';
+import { CHANNEL, forgetAccount, IMPORTED_KEY, rememberedUser, rememberTags, storage } from './session';
 import { SELF, SyncEngine, type SyncStatus } from './sync';
 
 const RATINGS_KEY = 'trove_ratings';
-const IMPORTED_KEY = 'trove-net-ratings-imported';
+const FAKE_DB = 'trove-net-fake';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string): T => document.getElementById(id) as T;
 
@@ -223,6 +223,7 @@ function renderHeader(): void {
   $('connect-btn').hidden = !!own || !backend?.owner;
   $('share-btn').hidden = !own;
   $('account').hidden = !own;
+  $('signout-btn').hidden = !own;
   $('account').textContent = own ? own.account.email || 'Drive connected' : '';
   $('readonly-note').hidden = !!own;
   $('net-bookmarklet').hidden = !own;
@@ -320,6 +321,23 @@ async function connect(interactive: boolean): Promise<void> {
   render();
 }
 
+/** Pending writes go out first; then the account, its cache, and the page state go, so nothing shows to the next account. */
+async function signOut(): Promise<void> {
+  const o = own;
+  if (!o) return;
+  try {
+    await o.flush();
+  } catch (e) {
+    say(`Not signed out: unsaved changes could not reach Drive: ${(e as Error).message}`);
+    return;
+  }
+  engine.stop();
+  backend.signOut?.();
+  forgetAccount(kv);
+  await deleteStore(fake ? FAKE_DB : undefined).catch(e => console.error('cache delete:', e));
+  location.href = href('');
+}
+
 function bookmarkletHref(): string {
   const add = `${location.origin}${BASE}/add${fake ? '?backend=fake' : ''}`;
   return `javascript:void((function(){var __TROVE_ADD__=${JSON.stringify(add)};${bookmarkletCode}})())`;
@@ -351,7 +369,7 @@ function takeFollowFragment(): void {
 
 function resetDemo(): void {
   try { kv?.setItem(DEMO_STORAGE_KEY, 'null'); kv?.setItem(IMPORTED_KEY, ''); kv?.setItem(FOLLOWS_KEY, '[]'); kv?.setItem(NAMES_KEY, '{}'); } catch { /* ignore */ }
-  indexedDB.deleteDatabase('trove-net-fake');
+  indexedDB.deleteDatabase(FAKE_DB);
   location.href = href('');
 }
 
@@ -409,6 +427,7 @@ function wire(): void {
     return `<a href="#" data-act="demo" data-link="${esc(formatFollow(t, `${location.origin}${BASE}/`))}">${esc(sourceLabel(sourceId(t)))}</a>`;
   }).join(' ')}`;
   $('connect-btn').addEventListener('click', () => { void connect(true); });
+  $('signout-btn').addEventListener('click', () => { void signOut(); });
   $('connect-btn').addEventListener('pointerenter', () => backend.warm?.());
   $<HTMLAnchorElement>('net-bookmarklet').href = bookmarkletHref();
   $('net-bookmarklet').addEventListener('click', e => { e.preventDefault(); say('Drag "add to trove" to your bookmarks bar, then click it on any page.'); });
@@ -421,7 +440,7 @@ async function main(): Promise<void> {
   wire();
   const google = rememberedUser(kv);
   backend = await createBackend(location.search, google, kv);
-  const store = await idbStore(fake ? 'trove-net-fake' : undefined).catch(() => memoryStore());
+  const store = await idbStore(fake ? FAKE_DB : undefined).catch(() => memoryStore());
   void requestPersist();
   engine = new SyncEngine({ backend, cache: new Cache(store) });
   initArchive({ engine, own: () => own, render });

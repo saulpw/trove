@@ -16,6 +16,8 @@ export class RoutedBackend implements Backend {
 
   warm(): void { this.tokens?.warm(); }
 
+  signOut(): void { this.tokens?.signOut(); }
+
   private pick(src: FollowTarget): Backend { return src.kind === 'url' ? this.plain : this.drive; }
 
   listSource(src: FollowTarget): Promise<FileMeta[]> { return this.pick(src).listSource(src); }
