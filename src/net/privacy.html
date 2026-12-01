@@ -56,9 +56,9 @@
 
       <h3>What stays in your browser</h3>
       <ul>
-        <li>A cache of downloaded files and sync state, in IndexedDB.</li>
-        <li>In localStorage: a random device ID, the Google account you connected (its ID and email, for quiet sign-in next time), your follows and nicknames while you aren't connected, tags your follows use (for autocomplete), and a count of recent downloads so every trove tab stays under Google's download limit.</li>
-        <li>Clearing this site's data in your browser removes all of it; what is in Drive stays.</li>
+        <li>A cache of downloaded files and sync state, in IndexedDB.  Files from encrypted troves stay encrypted there, but links restored from your backup are kept unencrypted, encrypted troves' links included.</li>
+        <li>In localStorage: a random device ID, the Google account you connected (its ID and email, for quiet sign-in next time), your follows and nicknames while you aren't connected, tags you and your follows use (for autocomplete), and a count of recent downloads so every trove tab stays under Google's download limit.</li>
+        <li>"sign out" deletes the cache and forgets the account and its tags; the device ID, the download count, and anything you followed while not connected stay.  Clearing this site's data in your browser removes all of it; what is in Drive stays.</li>
       </ul>
 
       <h3>Images and links</h3>
