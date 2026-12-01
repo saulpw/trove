@@ -8,14 +8,15 @@ import { createBackend, isFake } from './backend/index';
 import { BackendError, type Backend } from './backend/types';
 import { fold, type Folded } from './core/fold';
 import { formatFollow, parseFollow, sourceId } from './core/share';
+import { initAliasPanel } from './alias-panel';
 import { renderNetCards } from './cards';
-import { FOLLOWS_KEY, LocalFollows, type Follows } from './follows';
+import { FOLLOWS_KEY, LocalFollows, NAMES_KEY, withVocab, type Follows } from './follows';
 import {
-  BASE, FOLLOWS_PATH, appPath, myVotes, netLinks, nextVote, progress, ratingsOf, ratingsToVotes, saveFields,
+  BASE, FOLLOWS_PATH, VOCAB_PATH, appPath, expandFor, followTagNames, myVotes, netLinks, nextVote, progress, ratingsOf, ratingsToVotes, saveFields,
   sourceLabel, sourceLine, tagNames, voteTags, type NetLink,
 } from './model';
-import { OwnTrove } from './own';
-import { CHANNEL, rememberedUser, storage } from './session';
+import { NAME_MAX, OwnTrove } from './own';
+import { CHANNEL, rememberFollowTags, rememberedUser, storage } from './session';
 import { SELF, SyncEngine, type SyncStatus } from './sync';
 
 const RATINGS_KEY = 'trove_ratings';
@@ -36,6 +37,7 @@ let shown: NetLink[] = [];
 let names: string[] = [];
 let showingHidden = false;
 let ownError = '';
+let aliasUi: ReturnType<typeof initAliasPanel>;
 
 const filters = (): string[] => tagFiltersFromPath(appPath(location.pathname));
 const onFollowsPage = (): boolean => appPath(location.pathname) === `/${FOLLOWS_PATH}`;
@@ -65,7 +67,7 @@ function renderLinks(): void {
   document.querySelector('h1')!.innerHTML = crumbs.join(' <span class="breadcrumb-sep">/</span> ');
   document.title = tagFilter.length ? `${tagFilter.join('/')} - trove net` : 'trove net';
 
-  const all = netLinks(folded, tagFilter);
+  const all = netLinks(folded, tagFilter, { expand: expandFor(folded, follows.follows()), names: follows.names() });
   names = tagNames(all);
   const period = $<HTMLSelectElement>('time-filter-select').value;
   const matched = searchLinks(filterLinksByTime(all, period), $<HTMLInputElement>('search-input').value);
@@ -119,18 +121,21 @@ function onLinksClick(e: Event): void {
 }
 
 function renderFollows(): void {
+  if (document.activeElement?.classList.contains('rename-input')) return;
   document.querySelector('h1')!.innerHTML = `<a href="${esc(href(''))}" data-nav="">trove</a> <span class="breadcrumb-sep">/</span> follows`;
   document.title = 'follows - trove net';
   const now = Date.now();
   const byId = new Map(status.sources.map(s => [s.id, s]));
+  const names = follows.names();
   const rows = follows.follows().map(({ source, target }) => {
     const s = byId.get(source);
-    const kind = target.kind === 'url' ? 'web' : target.key ? 'Drive, encrypted' : 'Drive';
+    const kind = (target.kind === 'url' ? 'web' : target.key ? 'Drive, encrypted' : 'Drive') + (target.vocab ? ', vocabulary' : '');
     const err = s?.lastError ? `<div class="source-error">${esc(s.lastError.message)}</div>` : '';
+    const nick = names.get(source);
     return `<li class="source" data-source="${esc(source)}">
-      <div class="source-head"><strong>${esc(sourceLabel(source))}</strong> <span class="source-kind">${kind}</span></div>
+      <div class="source-head"><strong class="source-name" data-act="rename" title="rename">${esc(sourceLabel(source, names))}</strong>${nick ? ` <span class="source-kind">${esc(sourceLabel(source))}</span>` : ''} <span class="source-kind">${kind}</span></div>
       <div class="source-line">${s ? esc(sourceLine(s, now)) : 'waiting…'}</div>${err}
-      <div class="source-acts"><button data-act="check">check now</button> <button data-act="unfollow">unfollow</button></div>
+      <div class="source-acts"><button data-act="check">check now</button> <button data-act="rename">rename</button> <button data-act="vocab">${target.vocab ? 'stop applying its aliases' : 'apply its aliases'}</button> <button data-act="unfollow">unfollow</button></div>
     </li>`;
   });
   $('source-list').innerHTML = rows.join('') || '<li class="empty">Not following anyone yet.</li>';
@@ -139,6 +144,33 @@ function renderFollows(): void {
     : 'Follows are kept in this browser until you connect Drive.';
   $('demo-follows').hidden = !fake;
   $('site-follow').hidden = fake;
+  $('site-vocab').hidden = fake;
+}
+
+/** Inline rename: Enter saves (empty clears the nickname), Escape or leaving cancels. */
+function startRename(row: HTMLElement, source: string): void {
+  const head = row.querySelector<HTMLElement>('.source-name')!;
+  const input = document.createElement('input');
+  input.className = 'rename-input';
+  input.maxLength = NAME_MAX;
+  input.value = follows.names().get(source) ?? '';
+  input.placeholder = sourceLabel(source);
+  head.replaceWith(input);
+  let finished = false;
+  const done = (save: boolean) => {
+    if (finished) return;
+    finished = true;
+    if (save) {
+      try { follows.rename(source, input.value); say(''); } catch (e) { say((e as Error).message); }
+    }
+    input.remove();
+    renderFollows();
+  };
+  input.addEventListener('keydown', e => {
+    if (e.key === 'Enter') { e.preventDefault(); done(true); } else if (e.key === 'Escape') done(false);
+  });
+  input.addEventListener('blur', () => done(false));
+  input.focus();
 }
 
 function followInput(raw: string): void {
@@ -158,6 +190,8 @@ function onFollowsClick(e: Event): void {
   const f = follows.follows().find(x => x.source === id);
   if (el.dataset.act === 'check' && id) void engine.checkNow(id);
   else if (el.dataset.act === 'unfollow' && f) follows.unfollow(f.target);
+  else if (el.dataset.act === 'rename' && f) startRename(el.closest<HTMLElement>('.source')!, f.source);
+  else if (el.dataset.act === 'vocab' && f) follows.follow(withVocab(f.target, !f.target.vocab));
   else if (el.dataset.act === 'demo') $<HTMLInputElement>('follow-input').value = el.dataset.link!;
   else return;
   e.preventDefault();
@@ -198,6 +232,7 @@ function render(): void {
   if (page) renderFollows(); else renderLinks();
   renderHeader();
   renderBanner();
+  aliasUi.render();
 }
 
 function renderShare(): void {
@@ -308,13 +343,15 @@ function takeFollowFragment(): void {
 }
 
 function resetDemo(): void {
-  try { kv?.setItem(DEMO_STORAGE_KEY, 'null'); kv?.setItem(IMPORTED_KEY, ''); kv?.setItem(FOLLOWS_KEY, '[]'); } catch { /* ignore */ }
+  try { kv?.setItem(DEMO_STORAGE_KEY, 'null'); kv?.setItem(IMPORTED_KEY, ''); kv?.setItem(FOLLOWS_KEY, '[]'); kv?.setItem(NAMES_KEY, '{}'); } catch { /* ignore */ }
   indexedDB.deleteDatabase('trove-net-fake');
   location.href = href('');
 }
 
 function wire(): void {
+  aliasUi = initAliasPanel({ folded: () => folded, own: () => own, follows: () => follows, tagNames: () => names });
   setTagHost({
+    menuExtras: tag => aliasUi.menuItem(tag),
     pageTags: filters,
     navigateTo,
     ratings: () => ({}),
@@ -357,7 +394,11 @@ function wire(): void {
   $('follow-form').addEventListener('submit', e => { e.preventDefault(); followInput($<HTMLInputElement>('follow-input').value); });
   $('follows-view').addEventListener('click', onFollowsClick);
   $('site-follow').addEventListener('click', () => followInput(`${location.origin}/trove.jsonl`));
-  $('demo-follows').innerHTML = `Demo sources: ${DEMO_FOLLOWS.map(f => `<a href="#" data-act="demo" data-link="${esc(`${location.origin}${BASE}/#follow=${f}`)}">${esc(sourceLabel(`drive:${f.split('.')[0]}`))}</a>`).join(' ')}`;
+  $('site-vocab').addEventListener('click', () => followInput(formatFollow({ kind: 'url', url: `${location.origin}${BASE}/${VOCAB_PATH}`, vocab: true }, '')));
+  $('demo-follows').innerHTML = `Demo sources: ${DEMO_FOLLOWS.map(f => {
+    const t = parseFollow(f)!;
+    return `<a href="#" data-act="demo" data-link="${esc(formatFollow(t, `${location.origin}${BASE}/`))}">${esc(sourceLabel(sourceId(t)))}</a>`;
+  }).join(' ')}`;
   $('connect-btn').addEventListener('click', () => { void connect(true); });
   $('connect-btn').addEventListener('pointerenter', () => backend.warm?.());
   $<HTMLAnchorElement>('net-bookmarklet').href = bookmarkletHref();
@@ -377,6 +418,7 @@ async function main(): Promise<void> {
   engine.subscribe(e => {
     if (e.type === 'fold') {
       folded = e.folded;
+      rememberFollowTags(kv, followTagNames(folded));
       render();
       return;
     }

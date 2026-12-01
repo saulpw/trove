@@ -4,14 +4,18 @@
 Serves _build with Netlify's /net/* fallback, then drives Chromium through:
 signed-out follow, cold-start progress, connect, vote (root and tag page),
 save, the share panel and encryption rotation, the Google block notice, the
-bookmarklet popup add, and unfollow.  Fails on any CSP violation or page
+bookmarklet popup add (with follows' tags in autocomplete), unfollow, a
+vocabulary follow, "treat as..." aliases, alias suggestions, and source
+nicknames.  Also checks the built TAGS.md vocabulary file.  Fails on any CSP violation or page
 error.  With an output directory, saves desktop and phone screenshots there.
 
 usage: check_net_ui.py BUILD_DIR [SCREENSHOT_DIR]
 """
 
 import functools
+import gzip
 import http.server
+import json
 import os
 import sys
 import threading
@@ -47,7 +51,7 @@ class Run:
         self.page = self.ctx.new_page()
 
     def watch(self, page):
-        page.on("console", lambda m: self.problems.append(m.text) if "Content Security Policy" in m.text or m.type == "error" else None)
+        page.on("console", lambda m: self.problems.append(f"{m.text!r} at {m.location.get('url')}") if "Content Security Policy" in m.text or m.type == "error" else None)
         page.on("pageerror", lambda e: self.problems.append(f"pageerror: {e}"))
 
     def shot(self, name, page=None):
@@ -153,6 +157,8 @@ def check(run):
     popup.set_viewport_size({"width": 460, "height": 600})
     expect(popup.locator("#add-url")).to_have_value(run.base + "/help.html")
     expect(popup.locator("#add-submit")).to_be_enabled(timeout=10000)
+    popup.locator("#add-tags").press_sequentially("roguel")
+    expect(popup.locator("#add-suggest")).to_contain_text("roguelike")
     popup.fill("#add-tags", "help docs")
     run.shot("08-add-popup", popup)
     with popup.expect_event("close", timeout=10000):
@@ -170,17 +176,96 @@ def check(run):
     expect(pg.locator('.source[data-source="drive:fake-bob-folder"]')).to_contain_text("synced just now")
     run.shot("09-follows-signed-in")
 
+    print("nickname a source inline")
+    alice = pg.locator('.source[data-source="drive:fake-alice-folder"]')
+    alice.locator('button[data-act="rename"]').click()
+    pg.keyboard.type("alice")
+    pg.keyboard.press("Enter")
+    expect(alice.locator(".source-name")).to_have_text("alice")
+    expect(alice).to_contain_text("fake-alice-folder")
+    assert run.own("o.names().get('drive:fake-alice-folder')") == "alice"
+    pg.click('h1 a[data-nav=""]')
+    expect(run.card(nethack)).to_contain_text("via alice, fake-bob-folder")
+
+    print("follow a vocabulary link; its aliases apply")
+    pg.click('a[data-nav="/_follows"]')
+    pg.click('#demo-follows a:text-is("fake-vocab-folder")')
+    assert pg.input_value("#follow-input").endswith("&vocab=1")
+    pg.click('#follow-form button[type="submit"]')
+    vocab = pg.locator('.source[data-source="drive:fake-vocab-folder"]')
+    expect(vocab).to_contain_text("vocabulary")
+    pg.evaluate("() => window.troveNet.own().flush()")
+    pg.goto(run.base + "/net/_follows?backend=fake")
+    expect(vocab).to_contain_text("1/1 files", timeout=10000)
+    pg.goto(run.base + "/net/roguelikes?backend=fake")
+    expect(run.card(nethack)).to_be_visible(timeout=10000)
+    expect(run.card(brogue)).to_be_visible()
+
+    print("treat as: keep a tag as itself, then remove the choice")
+    run.card(nethack).locator('.tag[data-tag="roguelike"]').hover()
+    run.card(nethack).locator('[data-act="treat-as"][data-tag="roguelike"]').click()
+    panel = pg.locator("#alias-panel")
+    expect(panel.locator("#alias-title")).to_have_text("Treat roguelike as…")
+    expect(panel.locator(".alias-state")).to_contain_text("vocabulary fake-vocab-folder")
+    panel.locator('[data-act="alias-keep"]').click()
+    expect(pg.locator("#links .empty")).to_be_visible()
+    expect(panel.locator(".alias-state")).to_have_text("kept as itself (your choice)")
+    panel.locator('[data-act="alias-clear"]').click()
+    expect(run.card(nethack)).to_be_visible()
+    pg.click("#alias-close")
+
+    print("treat as: a new target typed in")
+    pg.goto(run.base + "/net/?backend=fake")
+    archive = "https://archive.org/"
+    expect(run.card(archive)).to_be_visible(timeout=10000)
+    run.card(archive).locator('.tag[data-tag="archive"]').hover()
+    run.card(archive).locator('[data-act="treat-as"][data-tag="archive"]').click()
+    panel.locator(".alias-other").fill("library")
+    panel.locator('[data-act="alias-save"]').click()
+    expect(panel.locator("#alias-status")).to_contain_text("archive now also shows under library")
+    assert run.own("o.records().some(r => r.type === 'alias' && r.from === 'archive' && r.to === 'library' && r.v === 1)")
+    pg.click("#alias-close")
+
+    print("suggestions panel: accept a follow's alias")
+    pg.click("#aliases-btn")
+    maps = panel.locator('.alias-group[data-from="maps"]')
+    expect(maps).to_contain_text("fake-bob-folder maps it")
+    expect(panel.locator('.alias-group[data-from="archive"]')).to_contain_text("library (your alias)")
+    run.shot("10-alias-suggestions")
+    maps.locator('input[value="geography"]').check()
+    maps.locator('[data-act="alias-save"]').click()
+    expect(panel.locator('.alias-group[data-from="maps"]')).to_contain_text("geography (your alias)")
+    pg.click("#alias-close")
+    pg.evaluate("() => window.troveNet.own().flush()")
+    pg.goto(run.base + "/net/geography?backend=fake")
+    expect(run.card("https://www.openstreetmap.org/")).to_be_visible(timeout=10000)
+    pg.goto(run.base + "/net/library?backend=fake")
+    expect(run.card(archive)).to_be_visible(timeout=10000)
+    pg.click('a[data-nav="/_follows"]')
+    run.shot("11-follows-nicknamed")
+
     if run.shots:
         print("phone width")
         pg.set_viewport_size(PHONE)
         pg.evaluate("() => window.troveNet.own().flush()")
         pg.goto(run.base + "/net/?backend=fake")
         expect(run.card(nethack)).to_be_visible(timeout=10000)
-        run.shot("10-phone-root")
+        run.shot("12-phone-root")
         pg.click('a[data-nav="/_follows"]')
-        run.shot("11-phone-follows")
+        run.shot("13-phone-follows")
         pg.click("#share-btn")
-        run.shot("12-phone-share")
+        run.shot("14-phone-share")
+        pg.click("#share-close")
+        pg.click("#aliases-btn")
+        run.shot("15-phone-aliases")
+
+
+def check_vocab(root):
+    print("TAGS.md vocabulary file")
+    with gzip.open(os.path.join(root, "net", "vocab", "trove.jsonl.gz"), "rt") as f:
+        recs = [json.loads(line) for line in f if line.strip()]
+    assert recs and all(r["type"] == "alias" and r["v"] == 1 for r in recs), recs[:3]
+    assert {"from": "open-source", "to": "oss"}.items() <= next(r for r in recs if r["from"] == "open-source").items()
 
 
 def main():
@@ -188,6 +273,7 @@ def main():
     shots = sys.argv[2] if len(sys.argv) > 2 else None
     if shots:
         os.makedirs(shots, exist_ok=True)
+    check_vocab(root)
     srv, base = serve(root)
     try:
         with sync_playwright() as p:

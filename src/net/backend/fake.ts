@@ -1,6 +1,6 @@
 import { fromBase64url, toBase64url } from '../core/b64';
 import { encodeOps, importKey } from '../core/codec';
-import type { LinkRec, Rec } from '../core/records';
+import type { AliasRec, LinkRec, Rec } from '../core/records';
 import type { FollowTarget } from '../core/share';
 import {
   BackendError, fileKind, sha256Hex, stamp,
@@ -274,6 +274,13 @@ const BOB_VOTES: [string, string, 1 | -1, string][] = [
   ['https://www.gutenberg.org/', 'books', -1, ''],
 ];
 
+/** Bob maps a tag of Carol's, so the aliases panel has a follow's adoption to suggest. */
+const BOB_ALIASES: [string, string][] = [['maps', 'geography']];
+
+/** A vocabulary: aliases and no links. */
+const VOCAB = 'fake-vocab-folder';
+const VOCAB_ALIASES: [string, string][] = [['roguelike', 'roguelikes']];
+
 /** Carol publishes encrypted; her follow link carries this key. */
 export const DEMO_KEY = toBase64url(new Uint8Array(32).fill(7));
 
@@ -283,12 +290,15 @@ const BULK_FILES = 12;
 
 /** Follow links for the demo's sources, as the follows page offers them. */
 export const DEMO_FOLLOWS = [
-  'fake-alice-folder', 'fake-bob-folder', `fake-carol-folder.${DEMO_KEY}`, BULK,
+  'fake-alice-folder', 'fake-bob-folder', `fake-carol-folder.${DEMO_KEY}`, BULK, `#follow=${VOCAB}&vocab=1`,
 ];
 
 export const DEMO_STORAGE_KEY = 'trove-net-fake';
 
 interface DemoKV { getItem(k: string): string | null; setItem(k: string, v: string): void }
+
+const aliasRecs = (folder: string, pairs: [string, string][], ts: number): AliasRec[] =>
+  pairs.map(([from, to], i) => ({ type: 'alias', id: `${folder}-a${i}`, ts, from, to, v: 1 }));
 
 async function seed(b: FakeBackend): Promise<void> {
   const t0 = Date.parse('2026-11-01T00:00:00Z');
@@ -299,9 +309,11 @@ async function seed(b: FakeBackend): Promise<void> {
     if (folder === 'fake-bob-folder') {
       BOB_VOTES.forEach(([url, tag, v, title], i) =>
         recs.push({ type: 'vote', id: `${folder}-v${i}`, ts: t0 + i, url, tag, v, ...(title ? { title } : {}) }));
+      recs.push(...aliasRecs(folder, BOB_ALIASES, t0));
     }
     await b.addFile(folder, `snapshot-${stamp(t0)}.jsonl.gz`, await encodeOps(recs, folder === 'fake-carol-folder' ? key : undefined));
   }
+  await b.addFile(VOCAB, `snapshot-${stamp(t0)}.jsonl.gz`, await encodeOps(aliasRecs(VOCAB, VOCAB_ALIASES, t0)));
   for (let i = 0; i < BULK_FILES; i++) {
     const rec: LinkRec = { type: 'link', id: `${BULK}-${i}`, ts: t0 + i * 86_400_000, url: `https://example.com/dave/${i}`, title: `Dave's link ${i}`, tags: i % 2 ? 'misc' : 'misc games' };
     await b.addFile(BULK, `ops-dave-${stamp(t0 + i * 86_400_000)}.jsonl.gz`, await encodeOps([rec]));

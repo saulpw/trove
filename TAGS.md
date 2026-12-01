@@ -21,6 +21,27 @@ Tags are short, atomic, lowercase words. Each tag is a URL path segment (`trove.
 - `!saul` — a favorite of saul's
 - `$saul` — a purchase saul might want
 
+## Aliases
+
+Variant spellings and compounds that should also show under the canonical tags.  `make vocab` publishes this table as an alias vocabulary at `/net/vocab/trove.jsonl.gz`; following it in the networked app makes a link tagged `open-source` also show under `/oss`.  One level only: targets are not aliased again.
+
+| Tag | Also shows under |
+|-----|------------------|
+| open-source | oss |
+| opensource | oss |
+| software-dev | dev |
+| swdev | dev |
+| programming | dev |
+| computing | computers |
+| terminals | terminal |
+| lo-fi | lofi |
+| graphic-design | design |
+| boardgame | board game |
+| boardgames | board games |
+| videogames | games |
+| couch-co-op | coop |
+| proglang | lang |
+
 ## Tag list
 
 | Tag | Description |

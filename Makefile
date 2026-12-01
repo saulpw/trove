@@ -1,6 +1,6 @@
 BUILDDIR := _build
 
-.PHONY: setup setup-worktrees serve add build typecheck test test-js test-csp test-net-ui dedup compact compact-fast extract-inbox import process-issues process-local fill-titles add-user remove-user list-users web-extract web-import pull-links push-links tags create-build-hook normalize-tags autotag rewrite-amazon probe-fixture probe-run
+.PHONY: setup setup-worktrees serve add build typecheck test test-js test-csp test-net-ui dedup compact compact-fast extract-inbox import process-issues process-local fill-titles add-user remove-user list-users web-extract web-import pull-links push-links tags create-build-hook normalize-tags autotag rewrite-amazon probe-fixture probe-run vocab
 
 COUNT ?= 1
 
@@ -43,8 +43,11 @@ tags: pull-links
 	mkdir -p ${BUILDDIR}
 	python3 scripts/generate_tags.py > ${BUILDDIR}/tags.jsonl
 
+vocab:
+	npx esbuild scripts/build_vocab.ts --bundle --platform=node --format=cjs --log-level=warning | node - TAGS.md ${BUILDDIR}/net/vocab/trove.jsonl.gz $$(git log -1 --format=%ct000 -- TAGS.md 2>/dev/null)
+
 # Build for Netlify deployment
-build: pull-links tags
+build: pull-links tags vocab
 	mkdir -p ${BUILDDIR}
 	npx esbuild src/bookmarklet.ts --bundle --minify --outfile=${BUILDDIR}/bookmarklet-code.txt
 	npx esbuild src/frontend.ts --bundle --loader:.txt=text --outfile=${BUILDDIR}/frontend.js

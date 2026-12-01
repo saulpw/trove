@@ -1,5 +1,5 @@
 import { formatFollow, parseFollow, sourceId, type FollowTarget } from './core/share';
-import type { KV } from './own';
+import { cleanName, NAME_MAX, type KV } from './own';
 import type { FollowList } from './sync';
 
 /** A follow list the UI can change: the owner's Drive trove, or this browser's list while signed out. */
@@ -7,9 +7,21 @@ export interface Follows extends FollowList {
   follows(): readonly { source: string; target: FollowTarget }[];
   follow(t: FollowTarget): void;
   unfollow(t: FollowTarget): void;
+  /** source ID -> the owner's nickname for it */
+  names(): ReadonlyMap<string, string>;
+  /** '' clears the nickname */
+  rename(source: string, name: string): void;
 }
 
 export const FOLLOWS_KEY = 'trove-net-follows';
+export const NAMES_KEY = 'trove-net-names';
+
+/** `cur` plus a key and vocabulary mark from `t` when it has them. */
+function merged(cur: FollowTarget, t: FollowTarget): FollowTarget {
+  const out: FollowTarget = t.kind === 'drive' && t.key ? { ...t } : { ...cur };
+  if (cur.vocab || t.vocab) out.vocab = true;
+  return out;
+}
 
 /** Follows kept in this browser while signed out; `moveInto` hands them to the owner's trove on connect. */
 export class LocalFollows implements Follows {
@@ -28,9 +40,34 @@ export class LocalFollows implements Follows {
     return [...out].map(([source, target]) => ({ source, target }));
   }
 
-  private save(targets: FollowTarget[]): void {
-    try { this.kv?.setItem(FOLLOWS_KEY, JSON.stringify(targets.map(t => formatFollow(t, '')))); } catch { /* storage blocked */ }
+  private put(key: string, value: unknown): void {
+    try { this.kv?.setItem(key, JSON.stringify(value)); } catch { /* storage blocked */ }
     for (const fn of this.listeners) fn();
+  }
+
+  private save(targets: FollowTarget[]): void {
+    this.put(FOLLOWS_KEY, targets.map(t => formatFollow(t, '')));
+  }
+
+  names(): Map<string, string> {
+    let raw: unknown = {};
+    try { raw = JSON.parse(this.kv?.getItem(NAMES_KEY) ?? '{}'); } catch { /* unreadable: none */ }
+    const out = new Map<string, string>();
+    if (raw && typeof raw === 'object' && !Array.isArray(raw)) {
+      for (const [k, v] of Object.entries(raw)) {
+        const n = cleanName(v);
+        if (n) out.set(k, n);
+      }
+    }
+    return out;
+  }
+
+  rename(source: string, name: string): void {
+    const n = cleanName(name);
+    if (n === null) throw new Error(`nickname over ${NAME_MAX} characters`);
+    const names = this.names();
+    if (n) names.set(source, n); else names.delete(source);
+    this.put(NAMES_KEY, Object.fromEntries(names));
   }
 
   follow(t: FollowTarget): void {
@@ -46,13 +83,23 @@ export class LocalFollows implements Follows {
     return () => this.listeners.delete(fn);
   }
 
-  /** Follow everything here from `own` (keys included), then forget the local list. */
+  /** Follow everything here from `own` (keys, vocabulary marks, and nicknames included), then forget the local list. */
   moveInto(own: Follows): void {
     const have = new Map(own.follows().map(f => [f.source, f.target]));
     for (const { source, target } of this.follows()) {
       const cur = have.get(source);
-      if (!cur || (target.kind === 'drive' && target.key && (cur.kind !== 'drive' || cur.key !== target.key))) own.follow(target);
+      const want = cur ? merged(cur, target) : target;
+      if (!cur || formatFollow(want, '') !== formatFollow(cur, '')) own.follow(want);
     }
+    const named = own.names();
+    for (const [source, name] of this.names()) if (!named.has(source)) own.rename(source, name);
     this.save([]);
+    this.put(NAMES_KEY, {});
   }
+}
+
+export function withVocab(t: FollowTarget, on: boolean): FollowTarget {
+  const out = { ...t };
+  if (on) out.vocab = true; else delete out.vocab;
+  return out;
 }

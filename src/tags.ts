@@ -14,6 +14,8 @@ export interface TagHost {
   canEdit(): boolean;
   user(): string;
   submit(fields: Record<string, string>): void;
+  /** extra tag-menu items (HTML) after the filter options */
+  menuExtras?(tag: string): string;
 }
 
 let host: TagHost = {
@@ -46,7 +48,7 @@ function renderTagMenu(tag: string, opts?: { sidebar?: boolean }): string {
   const editOpt = opts?.sidebar && host.canEdit() ? `<span class="edit-tag-trigger" data-tag="${t}">✎ edit</span>` : '';
   const addLabel = pathDisplay ? `${pathDisplay}/${t}` : t;
   const excludeLabel = pathDisplay ? `${pathDisplay}/-${t}` : `-${t}`;
-  return `<span data-href="${esc(path)}/${t}">${addLabel}</span><span data-href="${esc(path)}/-${t}">${excludeLabel}</span>${editOpt}`;
+  return `<span data-href="${esc(path)}/${t}">${addLabel}</span><span data-href="${esc(path)}/-${t}">${excludeLabel}</span>${editOpt}${host.menuExtras?.(tag) ?? ''}`;
 }
 
 export function renderTag(t: string): string {

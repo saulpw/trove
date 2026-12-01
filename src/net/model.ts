@@ -1,8 +1,10 @@
 import { matchesTagFilters } from '../filter';
 import type { Link } from '../links';
+import { aliasResolver, noExpand, type Expand } from './core/aliases';
 import type { Folded } from './core/fold';
-import { LIMITS, normUrl, type SaveRec, type Vote } from './core/records';
+import { LIMITS, normUrl, splitTags, type SaveRec, type Vote } from './core/records';
 import { scoreOf, view } from './core/score';
+import type { FollowTarget } from './core/share';
 import type { SourceStatus, SyncStatus } from './sync';
 import { SELF } from './sync';
 
@@ -10,6 +12,9 @@ export const BASE = '/net';
 
 /** Path under `/net` that is the follows page rather than a tag filter. */
 export const FOLLOWS_PATH = '_follows';
+
+/** This site's TAGS.md as an alias vocabulary, under `/net`. */
+export const VOCAB_PATH = 'vocab/trove.jsonl.gz';
 
 export interface NetLink extends Link {
   holders: string[];
@@ -26,9 +31,11 @@ export function appPath(pathname: string): string {
   return rest.replace(/\/index\.html$/, '').replace(/\/+$/, '');
 }
 
-/** Short name for a source in "via X". */
-export function sourceLabel(id: string): string {
+/** Short name for a source in "via X": the owner's nickname for it, else one made from its ID. */
+export function sourceLabel(id: string, names?: ReadonlyMap<string, string>): string {
   if (id === SELF) return 'you';
+  const nick = names?.get(id);
+  if (nick) return nick;
   if (id.startsWith('url:')) {
     try { return new URL(id.slice(4)).hostname.replace(/^www\./, ''); } catch { /* fall through */ }
   }
@@ -45,23 +52,34 @@ export const voteTags = (filter: readonly string[]): string[] => {
   return inc.length ? inc : [''];
 };
 
+/** Followed sources marked as vocabularies, in follow order: the aliases the owner applies after their own. */
+export const vocabSources = (follows: readonly { source: string; target: FollowTarget }[]): string[] =>
+  follows.filter(f => f.target.vocab).map(f => f.source);
+
+/** Own aliases, then followed vocabularies, then raw. */
+export const expandFor = (f: Folded, follows: readonly { source: string; target: FollowTarget }[]): Expand =>
+  aliasResolver(f, SELF, vocabSources(follows));
+
+export interface NetOptions { expand?: Expand; names?: ReadonlyMap<string, string> }
+
 /** Scored, filtered links as the shared filter/sort/render code expects them. */
-export function netLinks(f: Folded, filter: readonly string[]): NetLink[] {
+export function netLinks(f: Folded, filter: readonly string[], o: NetOptions = {}): NetLink[] {
   const inc = filter.filter(t => !t.startsWith('-'));
   const exc = filter.filter(t => t.startsWith('-'));
   const tags = voteTags(filter);
-  return view(f, inc, { self: SELF }).map((s): NetLink => {
+  const expand = o.expand ?? noExpand;
+  return view(f, inc, { self: SELF, expand }).map((s): NetLink => {
     const link: NetLink = {
       url: s.url,
       added: new Date(s.ts).toISOString(),
       title: s.title,
       tags: s.tags.join(' '),
       sources: [...s.holders, ...s.via],
-      via: [...s.holders, ...s.via].filter(a => a !== SELF).map(sourceLabel).join(', '),
+      via: [...s.holders, ...s.via].filter(a => a !== SELF).map(a => sourceLabel(a, o.names)).join(', '),
       score: s.score,
       holders: s.holders,
       upvoters: s.via,
-      tagScores: tags.length > 1 ? tags.map(t => [t, scoreOf(f, s.url, t).score]) : [],
+      tagScores: tags.length > 1 ? tags.map(t => [t, scoreOf(f, s.url, t, expand).score]) : [],
       mine: s.holders.includes(SELF),
     };
     if (s.desc) link.notes = s.desc;
@@ -110,6 +128,18 @@ export function ratingsToVotes(raw: string | null): { url: string; v: Vote }[] {
     if (url && typeof n === 'number' && n !== 0) out.push({ url, v: n > 0 ? 1 : -1 });
   }
   return out;
+}
+
+/** Tags on followed sources' live links, most used first; the owner's own tags are left to the caller. */
+export function followTagNames(f: Folded, max = 2000): string[] {
+  const n = new Map<string, number>();
+  for (const byAuthor of f.entries.values()) {
+    for (const e of byAuthor.values()) {
+      if (e.deleted || e.author === SELF) continue;
+      for (const t of splitTags(e.rec.tags)) n.set(t, (n.get(t) ?? 0) + 1);
+    }
+  }
+  return [...n].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).slice(0, max).map(([t]) => t);
 }
 
 /** Tags in use, most used first, for autocomplete. */

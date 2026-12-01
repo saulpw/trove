@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { decodeOps } from '../../src/net/core/codec';
+import { decodeOps, encodeOps } from '../../src/net/core/codec';
+import { formatOps, type AliasRec } from '../../src/net/core/records';
 import { PlainUrlBackend, troveToRecords } from '../../src/net/backend/plainurl';
 import { BackendError } from '../../src/net/backend/types';
 
@@ -61,4 +62,17 @@ test('a plain-URL source lists as one snapshot whose ID follows the body, and re
   assert.notEqual(g.id, f.id);
   await assert.rejects(plain.readFile(src, f), (e: BackendError) => e.code === 'notfound');
   await assert.rejects(plain.listSource({ kind: 'url', url: 'https://x.test/missing' }), (e: BackendError) => e.code === 'notfound');
+});
+
+test('a plain URL may serve an ops file: gzipped passes through, uncompressed is re-encoded', async () => {
+  const recs: AliasRec[] = [{ type: 'alias', id: 'vocab-alias-1', ts: 1, from: 'open-source', to: 'oss', v: 1 }];
+  const gz = await encodeOps(recs);
+  for (const body of [gz, formatOps(recs)]) {
+    const plain = new PlainUrlBackend((async () => new Response(body)) as unknown as typeof fetch);
+    const src = { kind: 'url', url: 'https://trove.saul.pw/net/vocab/trove.jsonl.gz' } as const;
+    const [f] = await plain.listSource(src);
+    const bytes = await plain.readFile(src, f);
+    if (typeof body !== 'string') assert.deepEqual(bytes, gz, 'served bytes untouched');
+    assert.deepEqual((await decodeOps(bytes)).records, recs);
+  }
 });

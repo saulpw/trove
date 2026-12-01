@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import type { Rec } from '../../src/net/core/records';
 import { fold, liveEntries } from '../../src/net/core/fold';
 import { BackendError } from '../../src/net/backend/types';
-import { compactRecords, deviceId, foldPrivate, type KV, type PrivRec } from '../../src/net/own';
+import { checkPrivate, compactRecords, deviceId, foldPrivate, NAME_MAX, type KV, type PrivRec } from '../../src/net/own';
 import { account, device, followerView, memKV, urls } from './own-helpers';
 
 const PUB = { kind: 'drive', folderId: 'fake-published-folder' } as const;
@@ -163,4 +163,26 @@ test('a file listed but gone mid-read is a compaction race: relist rather than f
   acct.b.failNext('readown', new BackendError('notfound'), { match: second.id });
   await other.refresh();
   assert.deepEqual(urls(other.records()), ['https://a.example/', 'https://b.example/']);
+});
+
+test('nicknames are private records per source: latest wins, empty clears, other devices see them', async () => {
+  const acct = account();
+  const me = await device(acct);
+  me.rename('drive:alice-folder-0001', '  Alice   K ');
+  me.rename('url:https://trove.saul.pw/trove.jsonl', 'saul');
+  me.rename('url:https://trove.saul.pw/trove.jsonl', '');
+  assert.throws(() => me.rename('drive:bob-folder-0001', 'x'.repeat(NAME_MAX + 1)));
+  await me.flush();
+  assert.deepEqual([...me.names()], [['drive:alice-folder-0001', 'Alice K']]);
+  assert.deepEqual(await acct.b.listSource(PUB), [], 'nicknames are not published');
+  const other = await device(acct);
+  assert.deepEqual([...other.names()], [['drive:alice-folder-0001', 'Alice K']]);
+});
+
+test('nickname records: bad source ids, long or control-character names are dropped', () => {
+  const ok = { type: 'name', id: 'abcdefgh', ts: 1, src: 'drive:alice-folder-0001', name: 'alice' };
+  assert.deepEqual(checkPrivate(ok), ok);
+  for (const bad of [{ src: 'alice' }, { src: 'drive:' }, { src: 'drive:a b' }, { name: 'x'.repeat(NAME_MAX + 1) }, { name: 'a\u0007b' }, { name: 7 }]) {
+    assert.equal(checkPrivate({ ...ok, ...bad }), null, JSON.stringify(bad));
+  }
 });

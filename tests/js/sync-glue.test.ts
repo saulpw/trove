@@ -166,3 +166,30 @@ test('local follows persist in storage, notify, and move into the own trove with
   assert.deepEqual(own.follows().map(f => f.target), [drive('folder-bravo'), drive('folder-alpha', 'k'.repeat(43))]);
   await own.flush();
 });
+
+test('local nicknames and vocabulary marks move into the own trove without overwriting its own', async () => {
+  const kv = memKV();
+  const local = new LocalFollows(kv);
+  local.rename('drive:folder-alpha', 'alpha');
+  local.rename('drive:folder-bravo', 'bravo');
+  local.rename('drive:folder-bravo', '');
+  local.rename('drive:folder-charlie', 'charlie');
+  assert.deepEqual([...new LocalFollows(kv).names()], [['drive:folder-alpha', 'alpha'], ['drive:folder-charlie', 'charlie']]);
+  kv.setItem('trove-net-names', '[1]');
+  assert.deepEqual([...local.names()], []);
+  local.rename('drive:folder-alpha', 'alpha');
+  local.rename('drive:folder-charlie', 'charlie');
+
+  const clock = new TestClock();
+  const b = new FakeBackend({ now: clock.now });
+  const own = await ownOf(b, clock);
+  own.follow(drive('folder-alpha', 'k'.repeat(43)));
+  own.rename('drive:folder-charlie', 'chuck');
+  local.follow({ ...drive('folder-alpha'), vocab: true });
+  clock.t += 1000;
+  local.moveInto(own);
+  assert.deepEqual(own.follows().map(f => f.target), [{ ...drive('folder-alpha', 'k'.repeat(43)), vocab: true }]);
+  assert.deepEqual([...own.names()].sort(), [['drive:folder-alpha', 'alpha'], ['drive:folder-charlie', 'chuck']]);
+  assert.deepEqual([...local.names()], []);
+  await own.flush();
+});

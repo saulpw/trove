@@ -13,6 +13,7 @@
     <h1><a href="/net/" data-nav="">trove</a></h1>
     <nav id="net-nav">
       <a href="/net/_follows" data-nav="/_follows">follows</a>
+      <button id="aliases-btn" type="button">aliases</button>
       <button id="share-btn" type="button" hidden>share</button>
       <a id="net-bookmarklet" href="#" title="Drag to your bookmarks bar" hidden>add to trove</a>
       <a href="/help#help-net">help</a>
@@ -38,7 +39,7 @@
     </form>
     <p class="warn">Following a Drive trove lets you see the publisher's Google email address (Google shows the owner of any shared file).  The same goes the other way: anyone who follows you can see yours.</p>
     <p id="demo-follows" class="hint" hidden></p>
-    <p><button id="site-follow" type="button" hidden>Follow this site's trove</button></p>
+    <p><button id="site-follow" type="button" hidden>Follow this site's trove</button> <button id="site-vocab" type="button" hidden>Follow this site's tag vocabulary</button></p>
     <p id="follows-where" class="hint"></p>
     <ul id="source-list"></ul>
   </section>
@@ -91,6 +92,21 @@
           <button id="share-rotate-go" type="button">Move to a new folder</button>
         </div>
         <div id="share-status" role="status"></div>
+      </div>
+    </div>
+  </div>
+
+  <div id="alias-panel" class="modal-overlay" hidden>
+    <div class="modal-panel" role="dialog" aria-labelledby="alias-title">
+      <div class="modal-header">
+        <strong id="alias-title">Tag aliases</strong>
+        <button id="alias-close" class="modal-close" type="button" aria-label="Close">&times;</button>
+      </div>
+      <div class="modal-body">
+        <p class="hint">An alias makes links with one tag also show under others.  Nobody's tags are rewritten, and your followers see your aliases as suggestions.</p>
+        <p id="alias-signin" class="hint" hidden>Connect Drive to set aliases.</p>
+        <div id="alias-groups"></div>
+        <div id="alias-status" role="status"></div>
       </div>
     </div>
   </div>

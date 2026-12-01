@@ -42,3 +42,13 @@ test('source ids ignore the key', () => {
   assert.equal(sourceId({ kind: 'drive', folderId: FOLDER, key: KEY }), `drive:${FOLDER}`);
   assert.equal(sourceId({ kind: 'url', url: 'https://a.com/x' }), 'url:https://a.com/x');
 });
+
+test('a vocabulary mark rides in the fragment and is not part of the source id', () => {
+  const t = { kind: 'url', url: 'https://trove.saul.pw/net/vocab/trove.jsonl.gz', vocab: true } as const;
+  const link = formatFollow(t, APP);
+  assert.equal(link, `${APP}#follow=https%3A%2F%2Ftrove.saul.pw%2Fnet%2Fvocab%2Ftrove.jsonl.gz&vocab=1`);
+  assert.deepEqual(parseFollow(link), t);
+  assert.deepEqual(parseFollow(`#vocab=1&follow=${FOLDER}.${KEY}`), { kind: 'drive', folderId: FOLDER, key: KEY, vocab: true });
+  assert.deepEqual(parseFollow(`#follow=${FOLDER}&vocab=0`), { kind: 'drive', folderId: FOLDER });
+  assert.equal(sourceId(t), 'url:https://trove.saul.pw/net/vocab/trove.jsonl.gz');
+});

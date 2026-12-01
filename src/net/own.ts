@@ -38,7 +38,19 @@ export type Json = null | boolean | number | string | Json[] | { [k: string]: Js
 /** `src` is a `#follow=` fragment, so the key rides along and `parseFollow` validates it. */
 export interface FollowRec { type: 'follow'; id: string; ts: number; src: string; v: 1 | 0 }
 export interface SettingRec { type: 'setting'; id: string; ts: number; name: string; value: Json }
-export type PrivRec = FollowRec | SettingRec;
+/** The owner's nickname for a source, keyed by source ID; '' clears it. */
+export interface NameRec { type: 'name'; id: string; ts: number; src: string; name: string }
+export type PrivRec = FollowRec | SettingRec | NameRec;
+
+export const NAME_MAX = 40;
+const SOURCE_RE = /^(drive|url):\S+$/;
+
+/** Trimmed nickname, or null when too long or carrying control characters. */
+export function cleanName(raw: unknown): string | null {
+  if (typeof raw !== 'string') return null;
+  const n = raw.trim().replace(/\s+/g, ' ');
+  return n.length <= NAME_MAX && !/[\u0000-\u001f\u007f]/.test(n) ? n : null;
+}
 
 export interface Follow { source: string; target: FollowTarget; since: number }
 
@@ -68,28 +80,37 @@ export function checkPrivate(raw: unknown): PrivRec | null {
   if (r.type === 'setting' && typeof r.name === 'string' && r.name && r.name.length <= LIMITS.tag && r.value !== undefined) {
     return { type: 'setting', id: r.id, ts: r.ts, name: r.name, value: r.value as Json };
   }
+  if (r.type === 'name' && typeof r.src === 'string' && r.src.length <= LIMITS.url + 4 && SOURCE_RE.test(r.src)) {
+    const name = cleanName(r.name);
+    return name === null ? null : { type: 'name', id: r.id, ts: r.ts, src: r.src, name };
+  }
   return null;
 }
 
 const privKey = (r: PrivRec): string => {
   if (r.type === 'setting') return `s ${r.name}`;
+  if (r.type === 'name') return `n ${r.src}`;
   const t = parseFollow(r.src);
   return `f ${t ? sourceId(t) : r.src}`;
 };
 
-/** Latest follow per source and latest setting per name; what a private snapshot keeps. */
-export function foldPrivate(recs: Iterable<PrivRec>): { follows: Follow[]; settings: Map<string, Json> } {
+export interface PrivState { follows: Follow[]; settings: Map<string, Json>; names: Map<string, string> }
+
+/** Latest follow and nickname per source, latest setting per name; what a private snapshot keeps. */
+export function foldPrivate(recs: Iterable<PrivRec>): PrivState {
   const follows: Follow[] = [];
   const settings = new Map<string, Json>();
+  const names = new Map<string, string>();
   for (const r of latestBy(recs, privKey).values()) {
     if (r.type === 'setting') settings.set(r.name, r.value);
+    else if (r.type === 'name') { if (r.name) names.set(r.src, r.name); }
     else if (r.v === 1) {
       const target = parseFollow(r.src);
       if (target) follows.push({ source: sourceId(target), target, since: r.ts });
     }
   }
   follows.sort((a, b) => a.since - b.since || a.source.localeCompare(b.source));
-  return { follows, settings };
+  return { follows, settings, names };
 }
 
 const pubKey = (r: Rec): string => {
@@ -390,7 +411,7 @@ export class OwnTrove {
   deleteLink(url: string): DeleteRec { return this.write<DeleteRec>('delete', { url }); }
   meta(f: Fields<MetaRec>): MetaRec { return this.write<MetaRec>('meta', f); }
 
-  private writePrivate(r: Omit<FollowRec, 'id' | 'ts'> | Omit<SettingRec, 'id' | 'ts'>): void {
+  private writePrivate(r: Omit<FollowRec, 'id' | 'ts'> | Omit<SettingRec, 'id' | 'ts'> | Omit<NameRec, 'id' | 'ts'>): void {
     const rec = checkPrivate({ ...r, id: newOpId(), ts: this.now() });
     if (!rec) throw new Error(`bad ${r.type}`);
     this.priv.add(rec);
@@ -411,6 +432,15 @@ export class OwnTrove {
   setting(name: string): Json | undefined { return foldPrivate(this.priv.recs.values()).settings.get(name); }
 
   setSetting(name: string, value: Json): void { this.writePrivate({ type: 'setting', name, value }); }
+
+  /** source ID -> nickname */
+  names(): Map<string, string> { return foldPrivate(this.priv.recs.values()).names; }
+
+  rename(source: string, name: string): void {
+    const n = cleanName(name);
+    if (n === null) throw new Error(`nickname over ${NAME_MAX} characters`);
+    this.writePrivate({ type: 'name', src: source, name: n });
+  }
 
   /** Write queued ops now, then compact either space past its limits. */
   flush(): Promise<void> {

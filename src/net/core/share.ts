@@ -1,6 +1,7 @@
+/** `vocab`: the follower applies this source's aliases, not just sees them as suggestions. */
 export type FollowTarget =
-  | { kind: 'drive'; folderId: string; key?: string }
-  | { kind: 'url'; url: string };
+  | { kind: 'drive'; folderId: string; key?: string; vocab?: true }
+  | { kind: 'url'; url: string; vocab?: true };
 
 const DRIVE_RE = /^([A-Za-z0-9_-]{10,128})(?:\.([A-Za-z0-9_-]{43}))?$/;
 
@@ -31,6 +32,8 @@ function followParam(fragment: string): string | null {
   return null;
 }
 
+const withVocab = (t: FollowTarget | null, vocab: boolean): FollowTarget | null => (t && vocab ? { ...t, vocab: true } : t);
+
 /** Accepts an app link, a `#follow=` fragment, a bare `<folderId>[.<key>]`, or a plain http(s) URL. */
 export function parseFollow(input: string): FollowTarget | null {
   const s = input.trim();
@@ -38,7 +41,7 @@ export function parseFollow(input: string): FollowTarget | null {
   const fragment = hash >= 0 ? s.slice(hash + 1) : s.startsWith('follow=') ? s : null;
   if (fragment !== null) {
     const value = followParam(fragment);
-    if (value !== null) return fromValue(value);
+    if (value !== null) return withVocab(fromValue(value), fragment.split('&').includes('vocab=1'));
   }
   return fromValue(s);
 }
@@ -46,7 +49,7 @@ export function parseFollow(input: string): FollowTarget | null {
 export function formatFollow(t: FollowTarget, appBase: string): string {
   const base = appBase.replace(/#.*$/, '');
   const value = t.kind === 'url' ? encodeURIComponent(t.url) : t.key ? `${t.folderId}.${t.key}` : t.folderId;
-  return `${base}#follow=${value}`;
+  return `${base}#follow=${value}${t.vocab ? '&vocab=1' : ''}`;
 }
 
 /** Stable identity of a source, without its key. */

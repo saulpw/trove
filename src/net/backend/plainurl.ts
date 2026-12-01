@@ -1,6 +1,6 @@
 import { encodeOps } from '../core/codec';
 import { toBase64url } from '../core/b64';
-import { checkRecord, LIMITS, normTag, type LinkRec } from '../core/records';
+import { checkRecord, LIMITS, normTag, parseOps, type LinkRec } from '../core/records';
 import type { FollowTarget } from '../core/share';
 import { BackendError, sha256Hex, type Backend, type Bytes, type FileMeta } from './types';
 
@@ -49,7 +49,22 @@ export async function troveToRecords(jsonl: string, now = Date.now()): Promise<L
   return out;
 }
 
-/** A read-only source at one URL; each distinct body is one file, encoded as ops like a Drive file. */
+const isGzip = (b: Bytes): boolean => b.length > 2 && b[0] === 0x1f && b[1] === 0x8b;
+
+/** First record line has a `type`: an ops file served uncompressed (or decompressed by the server). */
+function isOpsJsonl(text: string): boolean {
+  const line = text.slice(0, LIMITS.line).split('\n').find(l => l.trim());
+  try { return typeof JSON.parse(line ?? '')?.type === 'string'; } catch { return false; }
+}
+
+/** A gzipped ops file passes through as is; ops JSONL is re-encoded; anything else is read as trove.jsonl. */
+export async function bodyToOps(raw: Bytes, now = Date.now()): Promise<Bytes> {
+  if (isGzip(raw)) return raw;
+  const text = new TextDecoder().decode(raw);
+  return encodeOps(isOpsJsonl(text) ? parseOps(text, now).records : await troveToRecords(text, now));
+}
+
+/** A read-only source at one URL (a trove.jsonl or an ops file); each distinct body is one file. */
 export class PlainUrlBackend implements Backend {
   readonly owner = null;
   private held = new Map<string, { id: string; bytes: Bytes }>();
@@ -59,7 +74,7 @@ export class PlainUrlBackend implements Backend {
     this.fetch = fetchFn ?? ((...a) => fetch(...a));
   }
 
-  private async get(url: string): Promise<{ id: string; text: string }> {
+  private async get(url: string): Promise<{ id: string; raw: Bytes }> {
     let res: Response;
     try {
       res = await this.fetch(url, { credentials: 'omit', cache: 'no-cache' });
@@ -69,14 +84,14 @@ export class PlainUrlBackend implements Backend {
     if (!res.ok) throw new BackendError(res.status === 404 ? 'notfound' : 'http', `${url}: HTTP ${res.status}`, { status: res.status });
     const raw = new Uint8Array(await res.arrayBuffer());
     if (raw.length > LIMITS.fileBytes) throw new BackendError('http', `${url}: over ${LIMITS.fileBytes} bytes`);
-    return { id: `url:${(await sha256Hex(raw)).slice(0, 32)}`, text: new TextDecoder().decode(raw) };
+    return { id: `url:${(await sha256Hex(raw)).slice(0, 32)}`, raw };
   }
 
   /** The listing is the download: one file whose ID changes with its body. */
   async listSource(src: FollowTarget): Promise<FileMeta[]> {
     if (src.kind !== 'url') throw new BackendError('http', `not a URL source: ${src.kind}`);
-    const { id, text } = await this.get(src.url);
-    const bytes = await encodeOps(await troveToRecords(text));
+    const { id, raw } = await this.get(src.url);
+    const bytes = await bodyToOps(raw);
     this.held.set(src.url, { id, bytes });
     return [{ id, name: src.url, kind: 'snapshot', size: bytes.length, modified: Date.now() }];
   }

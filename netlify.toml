@@ -16,6 +16,12 @@
     Access-Control-Allow-Origin = "*"
 
 [[headers]]
+  for = "/net/vocab/*"
+  [headers.values]
+    Access-Control-Allow-Origin = "*"
+    Cache-Control = "max-age=3600"
+
+[[headers]]
   for = "/bookmarklet.js"
   [headers.values]
     Access-Control-Allow-Origin = "*"

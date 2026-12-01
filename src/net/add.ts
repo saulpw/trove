@@ -4,7 +4,7 @@ import type { Backend } from './backend/types';
 import type { LinkRec } from './core/records';
 import { addParams, tagNames } from './model';
 import { OwnTrove } from './own';
-import { CHANNEL, rememberedUser, storage } from './session';
+import { CHANNEL, followTags, rememberedUser, storage } from './session';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string): T => document.getElementById(id) as T;
 const field = (id: string): HTMLInputElement => $<HTMLInputElement>(id);
@@ -22,7 +22,8 @@ async function connect(interactive: boolean): Promise<void> {
   if (!backend.owner) { status('This backend cannot save links.', 'err'); return; }
   try {
     own = await OwnTrove.open(backend.owner, interactive, { storage: kv });
-    const tags = tagNames(own.records().filter((r): r is LinkRec => r.type === 'link'));
+    const mine = tagNames(own.records().filter((r): r is LinkRec => r.type === 'link'));
+    const tags = [...new Set([...mine, ...followTags(kv)])];
     initAutocomplete(field('add-tags'), $('add-suggest'), () => tags);
     $('add-connect').hidden = true;
     field('add-submit').disabled = false;
