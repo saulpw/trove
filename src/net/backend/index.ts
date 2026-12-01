@@ -4,7 +4,7 @@ import { demoBackend } from './fake';
 import { fetchAppConfig, GisTokens, type AppConfig, type GisDeps } from './google';
 import { PlainUrlBackend } from './plainurl';
 import type { Backend, Bytes, FileMeta, Owner } from './types';
-import { storage } from '../session';
+import { isFake, storage } from '../session';
 
 /** Drive folders through Drive, plain URLs through fetch; the owner is Drive's. */
 export class RoutedBackend implements Backend {
@@ -22,7 +22,7 @@ export class RoutedBackend implements Backend {
   readFile(src: FollowTarget, file: FileMeta): Promise<Bytes> { return this.pick(src).readFile(src, file); }
 }
 
-export const isFake = (search: string): boolean => new URLSearchParams(search).get('backend') === 'fake';
+export { isFake };
 
 /** `?backend=fake` runs the app on the in-memory demo (kept in `demoKV` when given); otherwise Google config comes from the site's function. */
 export async function createBackend(search: string, gis: Omit<GisDeps, 'clientId'> = {}, demoKV?: Parameters<typeof demoBackend>[0]): Promise<Backend> {

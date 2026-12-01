@@ -112,11 +112,19 @@ export function ratingsOf(f: Folded, links: readonly NetLink[], tags: readonly s
   return out;
 }
 
-/** A followed link copied into the owner's trove, crediting the first source that holds it. */
+/** What a save may publish about its source: a Drive folder ID is a read key, and a URL's path may be too. */
+export function publicVia(source: string): string {
+  if (source.startsWith('url:')) {
+    try { return `url:${new URL(source.slice(4)).origin}`; } catch { /* fall through */ }
+  }
+  return source.startsWith('drive:') ? 'drive' : 'follow';
+}
+
+/** A followed link copied into the owner's trove, crediting the kind of source that holds it but never its key. */
 export function saveFields(l: NetLink): Omit<SaveRec, 'type' | 'id' | 'ts'> | null {
-  const via = [...l.holders, ...l.upvoters].find(a => a !== SELF);
-  if (l.mine || !via) return null;
-  const out: Omit<SaveRec, 'type' | 'id' | 'ts'> = { url: l.url, via };
+  const from = [...l.holders, ...l.upvoters].find(a => a !== SELF);
+  if (l.mine || !from) return null;
+  const out: Omit<SaveRec, 'type' | 'id' | 'ts'> = { url: l.url, via: publicVia(from) };
   if (l.title && l.title !== l.url) out.title = l.title;
   if (l.tags) out.tags = l.tags;
   return out;

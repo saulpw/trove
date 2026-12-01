@@ -16,6 +16,7 @@ import { parseFollow } from '../../src/net/core/share';
 import { LocalFollows, FOLLOWS_KEY } from '../../src/net/follows';
 import { myVotes, netLinks } from '../../src/net/model';
 import { checkPrivate } from '../../src/net/own';
+import { storage } from '../../src/net/session';
 import { SyncEngine, POLICY } from '../../src/net/sync';
 import { fakeDriveFetch, KEY, newDrive, sharedFolder } from './backend-fakedrive';
 import { link, src, U } from './core-fixtures';
@@ -209,4 +210,12 @@ test('autocomplete puts hostile tags in as text, never markup', () => {
   initAutocomplete(input as never, dropdown as never, () => ['<img src=x onerror=alert(1)>']);
   handlers.get('input')!();
   assert.deepEqual(made.map(m => m.textContent), ['<img src=x onerror=alert(1)>']);
+});
+
+test('a ?backend=fake link reads and writes its own storage, never the real follows', () => {
+  localStorage.setItem(FOLLOWS_KEY, JSON.stringify(['https://real.example/trove.jsonl']));
+  const demo = storage('?backend=fake')!;
+  assert.equal(demo.getItem(FOLLOWS_KEY), null);
+  new LocalFollows(demo).moveInto({ follows: () => [], names: () => new Map(), follow() {}, rename() {} } as never);
+  assert.deepEqual(new LocalFollows(storage('')).follows().map(f => f.source), ['url:https://real.example/trove.jsonl']);
 });

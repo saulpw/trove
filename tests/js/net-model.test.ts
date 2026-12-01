@@ -60,9 +60,9 @@ test('netLinks: provenance, scores, exclusions, and per-tag scores', () => {
 test('save credits the first followed source, and only for links not already yours', () => {
   const links = netLinks(sample(), []);
   assert.equal(saveFields(links.find(l => l.url === U('mine'))!), null);
-  assert.deepEqual(saveFields(links.find(l => l.url === U('a'))!), { url: U('a'), via: A, title: 'a', tags: 'games retro' });
-  assert.deepEqual(saveFields(links.find(l => l.url === U('b'))!), { url: U('b'), via: A, title: 'b', tags: 'books' });
-  assert.deepEqual(saveFields(links.find(l => l.url === U('c'))!), { url: U('c'), via: B, title: 'C', tags: 'games' });
+  assert.deepEqual(saveFields(links.find(l => l.url === U('a'))!), { url: U('a'), via: 'drive', title: 'a', tags: 'games retro' });
+  assert.deepEqual(saveFields(links.find(l => l.url === U('b'))!), { url: U('b'), via: 'drive', title: 'b', tags: 'books' });
+  assert.deepEqual(saveFields(links.find(l => l.url === U('c'))!), { url: U('c'), via: 'url:https://www.trove.example', title: 'C', tags: 'games' });
 });
 
 test('trove_ratings import: sign only, bad URLs and zeros dropped', () => {

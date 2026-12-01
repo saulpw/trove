@@ -156,7 +156,7 @@ def check(run):
     assert run.own("o.records().some(r => r.type === 'vote' && r.url === %r && r.tag === '' && r.v === 1)" % nethack)
     run.card(pico).locator('[data-act="save"]').click()
     expect(run.card(pico)).to_contain_text("yours")
-    assert run.own("o.records().some(r => r.type === 'save' && r.url === %r && r.via === 'drive:fake-bob-folder')" % pico)
+    assert run.own("o.records().some(r => r.type === 'save' && r.url === %r && r.via === 'drive')" % pico)
     run.shot("04-root-signed-in")
 
     print("tag page: votes go to every active tag, per-tag scores shown")

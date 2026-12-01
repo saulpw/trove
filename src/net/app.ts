@@ -26,7 +26,7 @@ const IMPORTED_KEY = 'trove-net-ratings-imported';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string): T => document.getElementById(id) as T;
 
-const kv = storage();
+const kv = storage(location.search);
 const fake = isFake(location.search);
 let backend: Backend;
 let engine: SyncEngine;

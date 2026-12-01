@@ -9,7 +9,7 @@ import { CHANNEL, followTags, rememberedUser, storage } from './session';
 const $ = <T extends HTMLElement = HTMLElement>(id: string): T => document.getElementById(id) as T;
 const field = (id: string): HTMLInputElement => $<HTMLInputElement>(id);
 
-const kv = storage();
+const kv = storage(location.search);
 let backend: Backend;
 let own: OwnTrove | null = null;
 

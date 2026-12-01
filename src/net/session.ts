@@ -6,8 +6,17 @@ const USER_KEY = 'trove-net-user';
 /** Tabs of the app tell each other the owner's trove changed (the add popup's writes). */
 export const CHANNEL = 'trove-net';
 
-export function storage(): KV | null {
-  try { return globalThis.localStorage ?? null; } catch { return null; }
+export const isFake = (search: string): boolean => new URLSearchParams(search).get('backend') === 'fake';
+
+const FAKE_PREFIX = 'trove-net-fake:';
+
+/** localStorage; under `?backend=fake` a prefixed view, so a demo link can't touch the real app's follows or ratings import. */
+export function storage(search = ''): KV | null {
+  let s: Storage | null;
+  try { s = globalThis.localStorage ?? null; } catch { return null; }
+  if (!s || !isFake(search)) return s;
+  const real = s;
+  return { getItem: k => real.getItem(FAKE_PREFIX + k), setItem: (k, v) => real.setItem(FAKE_PREFIX + k, v) };
 }
 
 /** The Google account remembered for silent sign-in, kept in `kv`. */
