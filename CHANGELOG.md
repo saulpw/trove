@@ -4,6 +4,8 @@
 
 - Moving your trove to a new folder can no longer split your devices.  If it fails before the new folder is pinned (say, the network drops mid-move), the device that tried goes back to whatever folder the pin in Drive names and trashes the half-made one, so every device stays on one folder.  If it can't even read the pin, it settles before its next write.  A pin write that reported failure but landed completes the move.
 
+- Signing out in one tab now signs out every other open tab of the networked app too (they save pending changes, then reload signed out) instead of showing the old account until reloaded.
+
 ---
 
 - `make test-real-drive`: an opt-in end-to-end test of the networked app's Drive code against real Google Drive with two test accounts, in headless Chromium under the `/net/` CSP.  Only the Google sign-in popup is replaced (tokens are minted from stored refresh tokens and still checked by tokeninfo).  It publishes, votes, compacts, rotates to an encrypted folder and retires the old one; recovers on a second device; follows by key, checks sha256, sees the retired folder vanish, and backs up and restores the community archive.  It found no bugs in the app.  `DriveBackend` takes a `privateFolder` stand-in for appDataFolder, since the test accounts lack the `drive.appdata` scope.

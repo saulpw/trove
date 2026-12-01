@@ -23,6 +23,7 @@ import { SELF, SyncEngine, type SyncStatus } from './sync';
 
 const RATINGS_KEY = 'trove_ratings';
 const FAKE_DB = 'trove-net-fake';
+const SIGNED_OUT = 'signed-out';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string): T => document.getElementById(id) as T;
 
@@ -40,6 +41,7 @@ let names: string[] = [];
 let showingHidden = false;
 let ownError = '';
 let aliasUi: ReturnType<typeof initAliasPanel>;
+let channel: BroadcastChannel | null = null;
 
 const filters = (): string[] => tagFiltersFromPath(appPath(location.pathname));
 const onFollowsPage = (): boolean => appPath(location.pathname) === `/${FOLLOWS_PATH}`;
@@ -334,6 +336,7 @@ async function signOut(): Promise<void> {
   engine.stop();
   backend.signOut?.();
   forgetAccount(kv);
+  channel?.postMessage(SIGNED_OUT);
   await deleteStore(fake ? FAKE_DB : undefined).catch(e => console.error('cache delete:', e));
   location.href = href('');
 }
@@ -348,11 +351,23 @@ function refreshOwn(): void {
   own?.refresh().catch(e => console.error('refresh:', e));
 }
 
+/** Another tab signed out: this tab's last writes go out while the token still works, then a reload starts it signed out. */
+async function signedOutElsewhere(): Promise<void> {
+  const o = own;
+  if (!o) return;
+  own = null;
+  engine.stop();
+  if (o.pending()) await o.flush().catch(e => console.error('flush:', e));
+  location.reload();
+}
+
 function initChannel(): void {
   if (typeof BroadcastChannel === 'undefined') return;
-  new BroadcastChannel(CHANNEL).onmessage = () => {
+  channel = new BroadcastChannel(CHANNEL);
+  channel.onmessage = e => {
     if (fake && kv) reloadDemo(backend as FakeBackend, kv);
-    refreshOwn();
+    if (e.data === SIGNED_OUT) void signedOutElsewhere();
+    else refreshOwn();
   };
 }
 
