@@ -16,6 +16,10 @@ export interface SourceState {
   nextPollAt: number;
   failures: number;
   lastError?: { code: BackendErrorCode; message: string; at: number };
+  /** first of an unbroken run of 404 listings; other errors neither break nor extend it */
+  missingSince?: number;
+  /** 404s at least `POLICY.vanishAfterMs` apart: out of the live fold */
+  vanished?: boolean;
   /** listed file IDs whose records arrived in the archive seed instead of by download */
   seed?: string[];
 }

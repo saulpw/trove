@@ -177,8 +177,11 @@ def check(run):
     expect(pg.locator("#backup-status")).to_contain_text("Last backup just now", timeout=10000)
     assert pg.evaluate("async () => (await window.troveNet.backend.owner.listPrivate()).some(f => f.name === 'archive.jsonl.gz')")
     pg.evaluate("""async () => {
-      window.troveNet.backend.folders.delete('fake-carol-folder');
-      await window.troveNet.engine.checkNow('drive:fake-carol-folder');
+      const { backend, engine } = window.troveNet;
+      backend.folders.delete('fake-carol-folder');
+      engine.policy.vanishAfterMs = 0;
+      await engine.checkNow('drive:fake-carol-folder');
+      await engine.checkNow('drive:fake-carol-folder');
     }""")
     expect(pg.locator('.source[data-source="drive:fake-carol-folder"]')).to_contain_text("folder gone")
     pg.click('h1 a[data-nav=""]')

@@ -21,6 +21,8 @@ export const POLICY = {
   maxRetryMs: DAY,
   /** download tries per file before it waits for the source's next listing */
   fileTries: 3,
+  /** a 404 listing counts as vanished only when another 404 follows at least this long after it */
+  vanishAfterMs: HOUR,
   /** landed files within this window share one fold and one event */
   emitDelayMs: 50,
 };
@@ -135,7 +137,7 @@ const asBackendError = (e: unknown): BackendError => (e instanceof BackendError 
 
 const seedId = (source: string): string => `seed:${source}`;
 
-const isVanished = (st: SourceState): boolean => st.failures > 0 && st.lastError?.code === 'notfound';
+const isVanished = (st: SourceState): boolean => !!st.vanished;
 
 const newestModified = (files: readonly FileMeta[]): number => files.reduce((m, f) => Math.max(m, f.modified), 0);
 
@@ -264,6 +266,7 @@ export class SyncEngine {
       const state: SourceState = {
         id, target: d.target, listing: d.listing, listedAt: d.listedAt, changedAt: d.changedAt, nextPollAt: 0, failures: 0,
         seed: d.covered.filter(f => listed.has(f)),
+        ...(d.vanished ? { vanished: true } : {}),
       };
       if (have) for (const [fid, j] of this.jobs) if (j.src === have) this.jobs.delete(fid);
       const s = this.add(state);
@@ -387,6 +390,8 @@ export class SyncEngine {
       else if (listing.length !== st.listing.length || st.listing.some(f => !ids.has(f.id))) st.changedAt = now;
       Object.assign(st, { listing, listedAt: now, failures: 0, nextPollAt: now + this.pollEvery(now - st.changedAt) });
       delete st.lastError;
+      delete st.missingSince;
+      delete st.vanished;
       for (const [id, j] of this.jobs) if (j.src === s && !ids.has(id)) this.jobs.delete(id);
       for (const id of s.gone) if (!ids.has(id)) s.gone.delete(id);
       this.queueMissing(s);
@@ -394,9 +399,15 @@ export class SyncEngine {
     } catch (e) {
       if (!this.live(s)) return;
       const now = this.clock.now();
+      const code = asBackendError(e).code;
       st.failures++;
-      st.lastError = { code: asBackendError(e).code, message: (e as Error).message, at: now };
+      st.lastError = { code, message: (e as Error).message, at: now };
       st.nextPollAt = now + this.retryDelay(st.failures);
+      if (code === 'notfound' && !st.vanished) {
+        if (st.missingSince === undefined) st.missingSince = now;
+        else if (now - st.missingSince >= this.policy.vanishAfterMs) st.vanished = true;
+        if (!st.vanished) st.nextPollAt = Math.min(st.nextPollAt, st.missingSince + this.policy.vanishAfterMs);
+      }
     }
     if (isVanished(st) !== wasVanished) this.foldDirty = true;
     if (this.live(s)) await this.cache.putSource(st);

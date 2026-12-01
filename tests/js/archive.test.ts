@@ -14,6 +14,7 @@ import { del, link, U } from './core-fixtures';
 import { TestClock } from './sync-clock';
 
 const t0 = Date.UTC(2026, 10, 30);
+const VANISH_MS = POLICY.vanishAfterMs;
 const drive = (folderId: string): FollowTarget => ({ kind: 'drive', folderId });
 
 /** One Google account (shared fake Drive) and a clock; each `device()` is a fresh browser with an empty cache. */
@@ -99,7 +100,7 @@ test('a delete or a vanished source leaves the live view and shows in the archiv
   w.b.removeFile('folder-carol', c1.id);
   await w.put('folder-carol', 'snapshot-2.jsonl.gz', [link('c2', 'maps', t0)]);
   await dev.engine.checkNow();
-  await w.clock.advance(1000);
+  await w.clock.advance(VANISH_MS + 1000);
   assert.deepEqual(dev.urls(), [U('a2'), U('c2')]);
   assert.deepEqual(dev.view(), { [U('a1')]: 'deleted', [U('a2')]: 'live', [U('b1')]: 'vanished', [U('c2')]: 'live' },
     'c1 left without a delete; the engine forgot it, the archive in Drive has not been re-read yet');
@@ -111,7 +112,7 @@ test('a delete or a vanished source leaves the live view and shows in the archiv
   await two.archive.restore(two.engine, two.follows);
   await two.engine.use(two.list);
   await w.clock.advance(1000);
-  assert.deepEqual(two.urls(), [U('a2'), U('c2')]);
+  assert.deepEqual(two.urls(), [U('a2'), U('c2')], 'a source the archive saw vanish stays vanished on its first 404');
   assert.deepEqual(two.view(), {
     [U('a1')]: 'deleted', [U('a2')]: 'live', [U('b1')]: 'vanished', [U('c1')]: 'dropped', [U('c2')]: 'live',
   }, 'a new device sees the same archive');

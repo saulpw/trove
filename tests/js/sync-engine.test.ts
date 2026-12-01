@@ -183,13 +183,51 @@ test('files that leave a listing are pruned from cache and fold; a vanished sour
 
   b.folders.delete('folder-a');
   await engine.checkNow();
-  await clock.advance(1000);
+  await clock.advance(HOUR);
   assert.deepEqual(urls(), []);
   assert.equal(engine.status().sources[0].lastError?.code, 'notfound');
   assert.equal(engine.status().sources[0].vanished, true);
   const [dump] = engine.dump();
   assert.deepEqual(dump.records.map(r => (r as { url: string }).url).sort(), [U('b'), U('c')], 'the archive still gets them');
   assert.equal(dump.vanished, true);
+});
+
+test('a source vanishes only after two 404 listings an hour apart; one 404 retries within the hour', async () => {
+  const { clock, b, engine, urls, put } = setup();
+  await put('folder-a', 'ops-d-1.jsonl.gz', [link('a', 'x', t0)]);
+  await engine.start();
+  await engine.follow(drive('folder-a'));
+  await clock.advance(1000);
+  const lists = () => b.calls.filter(c => c.op === 'list').length;
+  const st = () => engine.status().sources[0];
+
+  const folder = b.folders.get('folder-a')!;
+  b.folders.delete('folder-a');
+  await engine.checkNow();
+  const first = clock.t;
+  assert.equal(st().vanished, false, 'one 404 is not enough');
+  assert.deepEqual(urls(), [U('a')]);
+  assert.ok(st().nextPollAt - first <= HOUR, 'a retry within the hour');
+  await engine.checkNow();
+  assert.equal(st().vanished, false, 'a second 404 too soon is not enough');
+
+  b.folders.set('folder-a', folder);
+  await engine.checkNow();
+  b.folders.delete('folder-a');
+  await engine.checkNow();
+  await clock.advance(HOUR - 1);
+  assert.equal(st().vanished, false, 'a listing that worked restarts the count');
+  const n = lists();
+  await clock.advance(1);
+  assert.ok(lists() > n, 'retried by itself');
+  assert.equal(st().vanished, true, '404s an hour apart');
+  assert.deepEqual(urls(), []);
+
+  b.folders.set('folder-a', folder);
+  await engine.checkNow();
+  assert.equal(st().vanished, false, 'a folder that comes back is live again');
+  await clock.advance(1000);
+  assert.deepEqual(urls(), [U('a')]);
 });
 
 test('unfollow drops the source, its queue, and its cached files', async () => {
