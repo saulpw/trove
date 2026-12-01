@@ -6,7 +6,7 @@ import {
   type Account, type Backend, type Bytes, type FileMeta, type Held, type Owner,
 } from './types';
 
-export type FakeOp = 'list' | 'read' | 'connect' | 'write' | 'private';
+export type FakeOp = 'list' | 'read' | 'connect' | 'write' | 'private' | 'readown';
 
 interface Failure { op: FakeOp; match?: string; error: BackendError; times: number }
 
@@ -95,24 +95,60 @@ export class FakeBackend implements Backend {
 export class FakeOwner implements Owner {
   signedIn = false;
   private priv = new Map<string, { meta: FileMeta; bytes: Bytes }>();
+  private ids = { n: 0 };
+  /** live published folders, oldest first, as Drive's lookup orders them */
+  private pubs: string[];
 
-  constructor(private b: FakeBackend, readonly email: string, readonly folderId: string) {}
+  constructor(private b: FakeBackend, readonly email: string, public folderId: string) {
+    this.pubs = [folderId];
+  }
+
+  /** Another browser on the same account: same Drive and appDataFolder, its own sign-in and current folder. */
+  device(): FakeOwner {
+    const o = new FakeOwner(this.b, this.email, this.pubs[0] ?? this.folderId);
+    o.priv = this.priv;
+    o.ids = this.ids;
+    o.pubs = this.pubs;
+    return o;
+  }
+
+  private made(): string {
+    const id = `fake-published-${++this.ids.n}`;
+    this.pubs.push(id);
+    this.b.folder(id);
+    return id;
+  }
 
   private async ready(op: FakeOp, target: string): Promise<void> {
     await this.b.gate(op, target);
     if (!this.signedIn) throw new BackendError('auth', 'Google sign-in needed');
   }
 
-  async connect(interactive: boolean): Promise<Account> {
+  async connect(interactive: boolean, folderId?: string): Promise<Account> {
     await this.b.gate('connect', this.folderId);
     if (interactive) this.signedIn = true;
     if (!this.signedIn) throw new BackendError('auth', 'Google sign-in needed');
+    if (folderId && this.pubs.includes(folderId)) this.folderId = folderId;
+    else if (!this.pubs.includes(this.folderId)) this.folderId = this.pubs[0] ?? this.made();
     this.b.folder(this.folderId);
+    return { email: this.email, folderId: this.folderId };
+  }
+
+  async newPublished(): Promise<Account> {
+    await this.ready('connect', 'new');
+    this.folderId = this.made();
     return { email: this.email, folderId: this.folderId };
   }
 
   listPublished(): Promise<FileMeta[]> {
     return this.b.listSource({ kind: 'drive', folderId: this.folderId });
+  }
+
+  async readPublished(id: string): Promise<Bytes> {
+    await this.ready('readown', id);
+    const hit = this.b.folders.get(this.folderId)?.get(id);
+    if (!hit) throw new BackendError('notfound', `no file ${id}`);
+    return copy(hit.bytes);
   }
 
   async appendOps(device: string, bytes: Bytes): Promise<FileMeta> {
@@ -129,6 +165,11 @@ export class FakeOwner implements Owner {
     await this.ready('write', id);
     this.b.removeFile(this.folderId, id);
     this.priv.delete(id);
+    const at = this.pubs.indexOf(id);
+    if (at >= 0) {
+      this.pubs.splice(at, 1);
+      this.b.folders.delete(id);
+    }
   }
 
   async listPrivate(): Promise<FileMeta[]> {
@@ -153,7 +194,7 @@ export class FakeOwner implements Owner {
       const same = [...this.priv.values()].find(e => e.meta.name === name);
       if (same) throw changed(same.meta);
     }
-    const id = cur?.meta.id ?? `fakepriv${String(this.priv.size + 1).padStart(6, '0')}`;
+    const id = cur?.meta.id ?? `fakepriv${String(++this.ids.n).padStart(6, '0')}`;
     const meta: FileMeta = { id, name, kind: fileKind(name), size: bytes.length, sha256: await sha256Hex(bytes), modified: this.b.now() };
     this.priv.set(id, { meta, bytes: copy(bytes) });
     return { ...meta };
