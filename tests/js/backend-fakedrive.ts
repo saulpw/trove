@@ -25,6 +25,8 @@ export const newDrive = () => ({
   requests: [] as { method: string; url: URL; auth: string }[],
   /** key `alt=media` answers Google's block page */
   sorry: false,
+  /** the block page as a browser sees it: no CORS header, so fetch throws */
+  sorryNoCors: false,
   uc: 'ok' as 'ok' | 'cors' | 'html' | 'mismatch',
   /** a permission-create refusal reason, as a Workspace policy or a rate limit gives */
   policy: '',
@@ -162,6 +164,7 @@ export function fakeDriveFetch(d: FakeDrive): typeof fetch {
       const byKey = !!f && !auth && !!key && !f.trashed && shared(f);
       if (!f || !(mine || byKey)) return notFound();
       if (url.searchParams.get('alt') === 'media') {
+        if (byKey && d.sorryNoCors) return corsFailure();
         if (byKey && d.sorry) return new Response('<html>Sorry... automated queries</html>', { status: 403, headers: { 'content-type': 'text/html' } });
         if (byKey) d.keyReads.push(f.id);
         return new Response(d.files.get(f.id) ?? new Uint8Array(), { headers: { 'content-type': 'application/octet-stream' } });

@@ -33,6 +33,14 @@ test('op IDs are stable across reads, so a re-import folds as the same links', a
   assert.ok(a.every(r => /^[A-Za-z0-9_-]{22}$/.test(r.id)));
 });
 
+test('editing a line\'s title, tags, or notes gives it a new op ID', async () => {
+  const line = { url: 'https://example.com/a', added: '2026-01-01T00:00:00Z', title: 'A', tags: 'games', notes: 'n' };
+  const idOf = async (l: object) => (await troveToRecords(JSON.stringify(l)))[0].id;
+  const base = await idOf(line);
+  for (const edit of [{ title: 'B' }, { tags: 'games retro' }, { notes: 'm' }]) assert.notEqual(await idOf({ ...line, ...edit }), base);
+  assert.equal(await idOf({ ...line }), base);
+});
+
 test('a plain-URL source lists as one snapshot whose ID follows the body, and reads as ops', async () => {
   let body = TROVE;
   let gets = 0;

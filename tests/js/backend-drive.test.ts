@@ -121,6 +121,41 @@ test("Google's block page is blocked; key reads then stop for blockBackoffMs wit
   assert.equal((await drive.listSource(SRC)).length, 2, 'listing is never latched');
 });
 
+test('a key read with no response after key reads worked is the block page without CORS, and latches', async () => {
+  const { d, drive, clock, rate } = setup({ rate: { ucEnabled: false } });
+  seed(d, 3);
+  const files = await drive.listSource(SRC);
+  d.sorryNoCors = true;
+  await assert.rejects(drive.readFile(SRC, files[0]), errCode('network'), 'no key read has worked yet: plain network error');
+  d.sorryNoCors = false;
+  await drive.readFile(SRC, files[0]);
+  d.sorryNoCors = true;
+  await assert.rejects(drive.readFile(SRC, files[1]), (e: BackendError) => e.code === 'blocked' && e.retryAfterMs === rate.blockBackoffMs);
+  const sent = d.requests.length;
+  await assert.rejects(drive.readFile(SRC, files[2]), errCode('blocked'));
+  assert.equal(d.requests.length, sent, 'latched: nothing sent');
+  d.sorryNoCors = false;
+  clock.t += rate.blockBackoffMs;
+  await drive.readFile(SRC, files[2]);
+});
+
+test('usercontent that went off is checked again after ucRetryMs', async () => {
+  const { d, drive, clock, rate } = setup();
+  seed(d, 4);
+  const files = await drive.listSource(SRC);
+  d.uc = 'html';
+  await drive.readFile(SRC, files[0]);
+  assert.equal(drive.uc, 'off');
+  d.uc = 'ok';
+  clock.t += rate.ucRetryMs - 1;
+  await drive.readFile(SRC, files[1]);
+  assert.equal(d.ucReads.length, 1, 'still off: no usercontent try');
+  clock.t += 1;
+  await drive.readFile(SRC, files[2]);
+  assert.equal(drive.uc, 'ok');
+  assert.equal(d.ucReads.length, 2);
+});
+
 test('key read whose bytes differ from the listed checksum is a checksum error', async () => {
   const { d, drive } = setup({ rate: { ucEnabled: false } });
   seed(d, 1);

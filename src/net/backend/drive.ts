@@ -75,6 +75,8 @@ export class DriveBackend implements Backend {
   readonly budget: KeyBudget;
   uc: UsercontentState = 'unknown';
   private ucFailures = 0;
+  private ucOffAt = 0;
+  private keyReadOk = false;
   private ucCheck: Promise<void> | null = null;
   private ucRun: ReturnType<typeof limiter>;
   private cfg: Promise<AppConfig> | null = null;
@@ -131,18 +133,28 @@ export class DriveBackend implements Backend {
     return this.viaKey(file);
   }
 
-  /** The session's first usercontent read is the feature check; others wait for its verdict. */
+  private ucOff(): void {
+    this.uc = 'off';
+    this.ucOffAt = this.now();
+  }
+
+  /** The first usercontent read, and the first after ucRetryMs off, is the feature check; others wait for it. */
   private async viaUsercontent(file: FileMeta): Promise<Bytes | null> {
     while (this.uc === 'unknown' && this.ucCheck) await this.ucCheck;
+    if (this.uc === 'off' && this.now() - this.ucOffAt >= this.rate.ucRetryMs) {
+      this.uc = 'unknown';
+      this.ucFailures = 0;
+    }
     if (this.uc === 'off') return null;
     const checking = this.uc === 'unknown';
     let settle = () => {};
     if (checking) this.ucCheck = new Promise(r => { settle = r; });
     try {
       const bytes = await this.ucRun(() => this.usercontent(file));
-      if (checking) this.uc = bytes ? 'ok' : 'off';
+      if (checking && bytes) this.uc = 'ok';
+      else if (checking) this.ucOff();
       else if (bytes) this.ucFailures = 0;
-      else if (++this.ucFailures >= this.rate.ucMaxFailures) this.uc = 'off';
+      else if (++this.ucFailures >= this.rate.ucMaxFailures) this.ucOff();
       return bytes;
     } finally {
       if (checking) { this.ucCheck = null; settle(); }
@@ -162,6 +174,11 @@ export class DriveBackend implements Backend {
     }
   }
 
+  private latch(e: BackendError): BackendError {
+    this.budget.block(e.retryAfterMs!);
+    return e;
+  }
+
   private async viaKey(file: FileMeta): Promise<Bytes> {
     const key = await this.key();
     const blocked = this.budget.blockedFor();
@@ -169,12 +186,20 @@ export class DriveBackend implements Backend {
     const wait = this.budget.take();
     if (wait) throw new BackendError('throttled', 'download budget spent for now', { retryAfterMs: wait });
     const url = `${FILES}/${encodeURIComponent(file.id)}?alt=media&key=${encodeURIComponent(key)}`;
-    const res = await send(this.fetch, url, { credentials: 'omit' }, file.name);
+    let res: Response;
+    try {
+      res = await send(this.fetch, url, { credentials: 'omit' }, file.name);
+    } catch (e) {
+      // sorry-page: it has no CORS header, so a browser reports it as a network error
+      if (!this.keyReadOk) throw e;
+      throw this.latch(new BackendError('blocked', `${file.name}: no response after key reads worked, taken as Google's block page`,
+        { retryAfterMs: this.rate.blockBackoffMs }));
+    }
     if (!res.ok) {
       const e = await errorOf(res, file.name, this.rate.blockBackoffMs);
-      if (e.code === 'blocked') this.budget.block(e.retryAfterMs!);
-      throw e;
+      throw e.code === 'blocked' ? this.latch(e) : e;
     }
+    this.keyReadOk = true;
     const bytes = await bytesOf(res);
     if (file.sha256 && file.sha256 !== await sha256Hex(bytes)) throw new BackendError('checksum', `${file.name}: bytes differ from Drive's checksum`);
     return bytes;

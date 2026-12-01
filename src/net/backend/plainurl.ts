@@ -19,9 +19,9 @@ const cleanTags = (raw: unknown): string => {
   return [...out].slice(0, LIMITS.tags).join(' ');
 };
 
-/** Same url and `added`, same op ID: a re-import or a re-read folds as one link. */
-async function opId(url: string, added: string): Promise<string> {
-  const d = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(`trove.jsonl\n${url}\n${added}`));
+/** Same content, same op ID: a re-read folds as one link, and an edit is a new op. */
+async function opId(rec: Omit<LinkRec, 'id'>): Promise<string> {
+  const d = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(`trove.jsonl\n${JSON.stringify(rec)}`));
   return toBase64url(new Uint8Array(d).slice(0, 16));
 }
 
@@ -34,16 +34,16 @@ export async function troveToRecords(jsonl: string, now = Date.now()): Promise<L
     try { r = JSON.parse(line); } catch { continue; }
     if (!r || typeof r !== 'object' || typeof r.url !== 'string') continue;
     const added = typeof r.added === 'string' ? r.added : '';
-    const c = checkRecord({
-      type: 'link',
-      id: await opId(r.url, added),
+    const content = {
+      type: 'link' as const,
       ts: Math.max(0, Date.parse(added) || 0),
       url: r.url,
       tags: cleanTags(r.tags),
       title: clip(r.title, LIMITS.title),
       desc: clip(r.notes, LIMITS.desc),
       thumb: typeof r.thumbnail === 'string' ? r.thumbnail : undefined,
-    }, now);
+    };
+    const c = checkRecord({ ...content, id: await opId(content) }, now);
     if (c.ok) out.push(c.rec as LinkRec);
   }
   return out;

@@ -8,8 +8,9 @@ export const RATE = {
   /** try drive.usercontent.google.com before key reads */
   ucEnabled: true,
   ucConcurrency: 4,
-  /** consecutive usercontent failures after which the session stops trying it */
+  /** consecutive usercontent failures after which it is off until ucRetryMs passes */
   ucMaxFailures: 3,
+  ucRetryMs: 60 * 60_000,
 };
 
 export type RateConfig = typeof RATE;
