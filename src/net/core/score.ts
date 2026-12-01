@@ -1,12 +1,14 @@
 import { noExpand, type Expand } from './aliases';
 import { later, type Entry, type Folded } from './fold';
-import { splitTags, type LinkRec, type Rec, type Vote, type VoteRec } from './records';
+import { splitTags, type Rec, type Vote, type VoteRec } from './records';
 
 export interface Tally { score: number; up: number; down: number }
 
 export interface ScoredLink extends Tally {
   url: string;
   title: string;
+  /** whose record the title came from; absent when it is the URL */
+  titleBy?: string;
   desc?: string;
   thumb?: string;
   /** expanded tags from live entries plus tags someone upvoted */
@@ -81,6 +83,34 @@ const newest = <R extends Rec>(recs: Iterable<R>, has: (r: R) => unknown): R | u
   return best;
 };
 
+type Field = 'title' | 'desc' | 'thumb';
+interface Shown { value: string; by: string }
+
+const fieldOf = (r: Rec | undefined, k: Field): string | undefined => (r as Partial<Record<Field, string>> | undefined)?.[k];
+
+/** One display field by trust: own records, holders' entries (earliest first), holders' meta, then vote titles (others' only when nobody holds the URL). */
+function shown(f: Folded, url: string, s: UrlState, self: string | undefined, k: Field): Shown | undefined {
+  const metas = f.meta.get(url);
+  if (self !== undefined) {
+    const own = newest([s.live.find(e => e.author === self)?.rec, metas?.get(self)].filter(r => r !== undefined), r => fieldOf(r, k));
+    if (own) return { value: fieldOf(own, k)!, by: self };
+  }
+  const holders = s.live.filter(e => e.author !== self).sort((a, b) => a.rec.ts - b.rec.ts || (a.author < b.author ? -1 : 1));
+  for (const recOf of [(e: Entry) => e.rec, (e: Entry) => metas?.get(e.author)]) {
+    for (const e of holders) {
+      const value = fieldOf(recOf(e), k);
+      if (value) return { value, by: e.author };
+    }
+  }
+  if (k !== 'title') return undefined;
+  const mine = self === undefined ? undefined : newest(s.votes.get(self)?.values() ?? [], r => r.title);
+  if (mine) return { value: mine.title!, by: self! };
+  if (s.live.length) return undefined;
+  let best: { v: VoteRec; by: string } | undefined;
+  for (const [by, byTag] of s.votes) for (const v of byTag.values()) if (by !== self && v.title && (!best || later(v, best.v))) best = { v, by };
+  return best && { value: best.v.title!, by: best.by };
+}
+
 /** All filter tags must match ([] = root, tag ''); a URL needs a live holder or an upvote to appear. */
 export function view(f: Folded, filter: readonly string[], opts: ViewOptions = {}): ScoredLink[] {
   const tagSets = tagsOf(opts.expand ?? noExpand);
@@ -114,21 +144,18 @@ export function view(f: Folded, filter: readonly string[], opts: ViewOptions = {
     }
     for (const e of s.live) ts = Math.max(ts, e.rec.ts);
 
-    const recs = s.live.map(e => e.rec);
-    const metas = [...(f.meta.get(url)?.values() ?? [])];
-    const title = newest(recs, r => r.title)?.title ?? newest(metas, r => r.title)?.title
-      ?? newest([...s.votes.values()].flatMap(m => [...m.values()]), r => r.title)?.title ?? url;
+    const title = shown(f, url, s, opts.self, 'title');
     const link: ScoredLink = {
-      url, title, ...t, ts,
+      url, title: title?.value ?? url, ...t, ts,
       tags: [...linkTags].sort(),
       holders: s.live.map(e => e.author).sort(),
       via: via.sort(),
     };
-    const links = recs.filter((r): r is LinkRec => r.type === 'link');
-    const desc = newest(links, r => r.desc)?.desc ?? newest(metas, r => r.desc)?.desc;
-    if (desc) link.desc = desc;
-    const thumb = newest(links, r => r.thumb)?.thumb ?? newest(metas, r => r.thumb)?.thumb;
-    if (thumb) link.thumb = thumb;
+    if (title) link.titleBy = title.by;
+    const desc = shown(f, url, s, opts.self, 'desc');
+    if (desc) link.desc = desc.value;
+    const thumb = shown(f, url, s, opts.self, 'thumb');
+    if (thumb) link.thumb = thumb.value;
     out.push(link);
   }
   return out.sort((a, b) => b.score - a.score || (a.url < b.url ? -1 : a.url > b.url ? 1 : 0));

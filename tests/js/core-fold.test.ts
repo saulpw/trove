@@ -114,16 +114,29 @@ test('view: intersection filter, score sums per tag, sort by score then url', ()
   assert.deepEqual(urls(view(f, [])), [U('b'), U('a'), U('c')]);
 });
 
-test('title: newest live link, then meta, then vote title, then url', () => {
+test('title: earliest holder, then a holder\'s meta, then vote title (others\' only with no holder), then url', () => {
   let f = fold([src('alice', [link('a', '', 10, { title: 'old' })]), src('bob', [link('a', '', 20, { title: 'new' })])]);
-  assert.equal(view(f, [])[0].title, 'new');
+  assert.equal(view(f, [])[0].title, 'old');
   f = fold([src('bob', [vote('a', '', 1, 10, { title: 'from vote' }), meta('a', 'from meta', 5)])]);
-  assert.equal(view(f, [])[0].title, 'from meta');
+  assert.equal(view(f, [])[0].title, 'from vote', 'bob only upvotes, so his meta does not count');
   f = fold([src('bob', [vote('a', '', 1, 10)])]);
   assert.equal(view(f, [])[0].title, U('a'));
-  f = fold([src('alice', [link('a', '', 10, { thumb: 'https://img.example/t.png' })]), src('bob', [{ ...meta('a', 'm', 5), desc: 'meta desc' }])]);
+  f = fold([src('alice', [link('a', '', 10, { thumb: 'https://img.example/t.png' }), { ...meta('a', 'm', 5), desc: 'meta desc' }])]);
   const [a] = view(f, []);
   assert.deepEqual([a.title, a.desc, a.thumb], ['a', 'meta desc', 'https://img.example/t.png']);
+});
+
+test('a follow that does not hold a link cannot retitle it; the owner\'s own records come first', () => {
+  const spoof = { ...meta('a', 'Spoof', 50), desc: 'spoof', thumb: 'https://evil.example/t.png' };
+  let f = fold([src('alice', [link('a', '', 10, { title: undefined })]), src('mallory', [spoof, vote('a', '', 1, 50, { title: 'Spoof' })])]);
+  let [a] = view(f, [], { self: 'me' });
+  assert.deepEqual([a.title, a.desc, a.thumb, a.titleBy], [U('a'), undefined, undefined, undefined]);
+  f = fold([src('alice', [link('a', '', 10, { title: undefined }), meta('a', 'Alice meta', 11)]), src('mallory', [spoof])]);
+  [a] = view(f, [], { self: 'me' });
+  assert.deepEqual([a.title, a.titleBy], ['Alice meta', 'alice']);
+  f = fold([src('alice', [link('a', '', 10, { title: 'Alice' })]), src('me', [save('a', 'drive', 20, { title: 'Mine' })])]);
+  [a] = view(f, [], { self: 'me' });
+  assert.deepEqual([a.title, a.titleBy], ['Mine', 'me']);
 });
 
 test('aliases expand one level; author data unchanged', () => {

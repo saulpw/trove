@@ -41,7 +41,7 @@ export function renderNetCards(links: readonly NetLink[], o: CardOptions): strin
     const voteTitle = o.signedIn ? '' : ' (connect Drive to vote)';
     return `
     <a class="link-anchor" href="${esc(l.url)}" target="_blank" rel="noopener" draggable="false">
-      <div class="link${l.gone ? ' gone' : ''}" data-url="${esc(l.url)}" data-title="${esc(l.title ?? '')}"${tags.length ? ` data-tags="${esc(tags.join(' '))}"` : ''}>
+      <div class="link${l.gone ? ' gone' : ''}" data-url="${esc(l.url)}"${tags.length ? ` data-tags="${esc(tags.join(' '))}"` : ''}>
         <div class="card-body">
           <div class="card-rating">
             ${act('up', '▲', `Upvote${voteTitle}`, `vote-up${up ? ' on' : ''}`)}

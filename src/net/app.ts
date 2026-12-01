@@ -94,11 +94,11 @@ function renderLinks(): void {
 function vote(el: HTMLElement, dir: 1 | -1): void {
   const o = needOwn('vote');
   if (!o) return;
-  const card = el.closest<HTMLElement>('.link')!;
-  const url = card.dataset.url!;
+  const url = el.closest<HTMLElement>('.link')!.dataset.url!;
   const tags = voteTags(filters());
   const v = nextVote(myVotes(folded, url, tags), dir);
-  for (const t of tags) o.vote(url, t, v, card.dataset.title || undefined);
+  const title = shown.find(l => l.url === url)?.copyTitle;
+  for (const t of tags) o.vote(url, t, v, title);
 }
 
 function save(el: HTMLElement): void {
@@ -387,7 +387,7 @@ function wire(): void {
     submit: fields => {
       const o = needOwn('tag links');
       if (!o || fields.action !== 'add_tag') return;
-      const title = shown.find(l => l.url === fields.url)?.title;
+      const title = shown.find(l => l.url === fields.url)?.copyTitle;
       for (const t of fields.tags.split(' ').filter(Boolean)) o.vote(fields.url, t, 1, title);
     },
   });

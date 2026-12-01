@@ -27,6 +27,8 @@ export interface NetLink extends Link {
   /** score per active tag, shown when the filter has more than one */
   tagScores: [string, number][];
   mine: boolean;
+  /** the title, when it came from the owner or a holder: all an own vote or save may copy */
+  copyTitle?: string;
   gone?: Gone;
 }
 
@@ -87,6 +89,7 @@ export function netLinks(f: Folded, filter: readonly string[], o: NetOptions = {
       tagScores: tags.length > 1 ? tags.map(t => [t, scoreOf(f, s.url, t, expand).score]) : [],
       mine: s.holders.includes(SELF),
     };
+    if (s.titleBy === SELF || (s.titleBy && s.holders.includes(s.titleBy))) link.copyTitle = s.title;
     if (s.desc) link.notes = s.desc;
     if (s.thumb) link.thumbnail = s.thumb;
     return link;
@@ -125,7 +128,7 @@ export function saveFields(l: NetLink): Omit<SaveRec, 'type' | 'id' | 'ts'> | nu
   const from = [...l.holders, ...l.upvoters].find(a => a !== SELF);
   if (l.mine || !from) return null;
   const out: Omit<SaveRec, 'type' | 'id' | 'ts'> = { url: l.url, via: publicVia(from) };
-  if (l.title && l.title !== l.url) out.title = l.title;
+  if (l.copyTitle) out.title = l.copyTitle;
   if (l.tags) out.tags = l.tags;
   return out;
 }

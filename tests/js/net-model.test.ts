@@ -62,7 +62,21 @@ test('save credits the first followed source, and only for links not already you
   assert.equal(saveFields(links.find(l => l.url === U('mine'))!), null);
   assert.deepEqual(saveFields(links.find(l => l.url === U('a'))!), { url: U('a'), via: 'drive', title: 'a', tags: 'games retro' });
   assert.deepEqual(saveFields(links.find(l => l.url === U('b'))!), { url: U('b'), via: 'drive', title: 'b', tags: 'books' });
-  assert.deepEqual(saveFields(links.find(l => l.url === U('c'))!), { url: U('c'), via: 'url:https://www.trove.example', title: 'C', tags: 'games' });
+  assert.deepEqual(saveFields(links.find(l => l.url === U('c'))!), { url: U('c'), via: 'url:https://www.trove.example', tags: 'games' },
+    'the title came from an upvoter, not a holder, so it is not copied');
+});
+
+test('own votes and saves copy only a title seen from a holder or the owner', () => {
+  const f = fold([
+    src(A, [link('held', 'games', t0, { title: undefined }), link('titled', 'games', t0, { title: 'Real' })], A),
+    src(B, [{ type: 'meta', id: 'spoofmeta1', ts: t0 + 1, url: U('held'), title: 'Spoof' }, vote('titled', 'games', 1, t0, { title: 'Spoof' })], B),
+  ]);
+  const links = netLinks(f, []);
+  const held = links.find(l => l.url === U('held'))!;
+  assert.deepEqual([held.title, held.copyTitle], [U('held'), undefined]);
+  const titled = links.find(l => l.url === U('titled'))!;
+  assert.deepEqual([titled.title, titled.copyTitle], ['Real', 'Real']);
+  assert.equal(saveFields(titled)!.title, 'Real');
 });
 
 test('trove_ratings import: sign only, bad URLs and zeros dropped', () => {

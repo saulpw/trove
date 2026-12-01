@@ -2,6 +2,8 @@
 
 ## 2026-12-01
 
+- A follow can no longer retitle (or re-describe, or re-thumbnail) a link it doesn't hold.  Titles come from your own records first, then from the troves holding the link (the earliest first), then from their metadata; another follow's vote title shows only for a link nobody holds.  Your votes and saves copy a title only when it came from you or a holder.
+
 - The networked app has a "sign out" button.  It saves pending changes, forgets the Google account, and clears the remembered tags, the ratings-import mark, and the downloaded cache, so a second account in the same browser starts clean.
 
 - Connecting Drive after following troves while signed out keeps what was already downloaded instead of clearing the cache and downloading it all again.
