@@ -8,6 +8,9 @@ import type { SourceDump } from './sync';
 const DAY = 86_400_000;
 
 export const ARCHIVE_NAME = 'archive.jsonl.gz';
+
+/** Undecided policy: an unfollowed source stays in the archive, marked; false drops it at the next backup. */
+export const KEEP_UNFOLLOWED = true;
 const CHUNK_RE = /^archive-[A-Za-z0-9_.-]+\.jsonl\.gz$/;
 
 export const ARCHIVE = {
@@ -24,7 +27,7 @@ export const ARCHIVE = {
 };
 
 /** A source in the archive: `records` is what its files held at backup, `past` what it no longer publishes. */
-export interface ArchivedSource extends SourceDump { past: Rec[] }
+export interface ArchivedSource extends SourceDump { past: Rec[]; unfollowed?: boolean }
 
 export interface ArchiveInfo { at: number; device: string; sources: number; records: number; bytes: number; chunks: number }
 
@@ -72,7 +75,7 @@ function headerOf(raw: Record<string, unknown>, now: number): ArchivedSource | n
   const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? Math.min(Math.max(0, v), now) : 0);
   return {
     id: raw.source, target, listing, listedAt: num(raw.listedAt), changedAt: num(raw.changedAt), covered,
-    records: [], past: [], vanished: raw.vanished === true,
+    records: [], past: [], vanished: raw.vanished === true, ...(raw.unfollowed === true ? { unfollowed: true } : {}),
   };
 }
 
@@ -101,6 +104,7 @@ async function parseChunk(jsonl: string, into: Map<string, ArchivedSource>, now:
 const headerLine = (s: ArchivedSource): string => JSON.stringify({
   type: 'source', source: s.id, follow: formatFollow(s.target, ''), listing: s.listing,
   listedAt: s.listedAt, changedAt: s.changedAt, covered: s.covered, vanished: s.vanished,
+  ...(s.unfollowed ? { unfollowed: true } : {}),
 });
 
 /** Sources -> JSONL chunks of at most `chunkBytes` (one oversized line aside), headers repeated where a source spans two. */
@@ -208,13 +212,13 @@ export class Archive {
     return seeded;
   }
 
-  /** Merge what the engine holds with every archive in Drive, write new chunks, then swap the index; one at a time. */
-  backup(engine: Pick<Synced, 'dump'>): Promise<ArchiveInfo> {
-    this.running ??= this.write(engine).finally(() => { this.running = null; });
+  /** Merge what the engine holds with every archive in Drive, write new chunks, then swap the index; one at a time.  `followed`: the owner's source IDs. */
+  backup(engine: Pick<Synced, 'dump'>, followed: ReadonlySet<string>): Promise<ArchiveInfo> {
+    this.running ??= this.write(engine, followed).finally(() => { this.running = null; });
     return this.running;
   }
 
-  private async write(engine: Pick<Synced, 'dump'>): Promise<ArchiveInfo> {
+  private async write(engine: Pick<Synced, 'dump'>, followed: ReadonlySet<string>): Promise<ArchiveInfo> {
     for (let tries = 1; ; tries++) {
       const remote = await this.read();
       const dump = engine.dump();
@@ -226,6 +230,13 @@ export class Archive {
         const past = compactRecords([...records, ...prior]).filter(r => !ids.has(r.id)).sort(byTsId);
         return { ...d, records, past };
       });
+      const held = new Set(dump.map(d => d.id));
+      for (const s of remote.sources.values()) {
+        if (held.has(s.id)) continue;
+        const { unfollowed: _, ...rest } = s;
+        if (followed.has(s.id)) merged.push(rest);
+        else if (KEEP_UNFOLLOWED) merged.push({ ...rest, unfollowed: true });
+      }
       const at = this.now();
       const reuse = new Map(remote.index?.chunks.map(c => [c.hash, c]));
       const fresh: string[] = [];

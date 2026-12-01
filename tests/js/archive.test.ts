@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { Cache, memoryStore } from '../../src/net/backend/cache';
 import { FakeBackend } from '../../src/net/backend/fake';
 import { BackendError, type FileMeta } from '../../src/net/backend/types';
-import { Archive, ARCHIVE, ARCHIVE_NAME, packChunks, type ArchivedSource } from '../../src/net/archive';
+import { Archive, ARCHIVE, ARCHIVE_NAME, KEEP_UNFOLLOWED, packChunks, type ArchivedSource } from '../../src/net/archive';
 import { archiveFold, archiveLinks } from '../../src/net/archive-view';
 import { encodeOps } from '../../src/net/core/codec';
 import { liveEntries } from '../../src/net/core/fold';
@@ -40,7 +40,8 @@ function world() {
       const links = archiveLinks(archiveFold(engine.dump(), archive.extras()), folded(), vanished, []);
       return Object.fromEntries(links.map(l => [l.url, l.gone ?? 'live']));
     };
-    return { engine, archive, follows, list, urls, view };
+    const backup = (followed = follows.map(f => f.source)) => archive.backup(engine, new Set(followed));
+    return { engine, archive, follows, list, urls, view, backup };
   }
   return { clock, b, owner, put, reads, archiveFiles, device };
 }
@@ -55,14 +56,14 @@ test('a backup writes the index and a chunk; a second device restores from it an
   await w.clock.advance(1000);
   assert.deepEqual(one.urls(), [U('a1'), U('a2'), U('b1')]);
 
-  const info = await one.archive.backup(one.engine);
+  const info = await one.backup();
   assert.deepEqual({ sources: info.sources, records: info.records, chunks: info.chunks, at: info.at }, { sources: 2, records: 3, chunks: 1, at: w.clock.t });
   const files = await w.archiveFiles();
   assert.equal(files.length, 2);
   assert.ok(files.includes(ARCHIVE_NAME));
   assert.equal(one.archive.due(), false);
 
-  const again = await one.archive.backup(one.engine);
+  const again = await one.backup();
   assert.equal(again.chunks, 1);
   assert.deepEqual(await w.archiveFiles(), files, 'an unchanged chunk is reused, not rewritten');
 
@@ -94,7 +95,7 @@ test('a delete or a vanished source leaves the live view and shows in the archiv
   const dev = await w.device('dev1', [drive('folder-alpha'), drive('folder-bravo'), drive('folder-carol')]);
   await dev.engine.use(dev.list);
   await w.clock.advance(1000);
-  await dev.archive.backup(dev.engine);
+  await dev.backup();
 
   await w.put('folder-alpha', 'ops-d-2.jsonl.gz', [del('a1', t0 + 1)]);
   w.b.folders.delete('folder-bravo');
@@ -106,7 +107,7 @@ test('a delete or a vanished source leaves the live view and shows in the archiv
   assert.deepEqual(dev.view(), { [U('a1')]: 'deleted', [U('a2')]: 'live', [U('b1')]: 'vanished', [U('c2')]: 'live' },
     'c1 left without a delete; the engine forgot it, the archive in Drive has not been re-read yet');
 
-  await dev.archive.backup(dev.engine);
+  await dev.backup();
   assert.equal(dev.view()[U('c1')], 'dropped', 'a backup carries what a source stopped publishing');
 
   const two = await w.device('dev2', dev.follows.map(f => f.target));
@@ -128,11 +129,33 @@ test('a backup that loses the race to another device re-reads, merges, and leave
   for (const d of [one, two]) await d.engine.use(d.list);
   await w.clock.advance(1000);
 
-  await two.archive.backup(two.engine);
+  await two.backup();
   w.b.failNext('private', new BackendError('changed'), { match: ARCHIVE_NAME });
-  const info = await one.archive.backup(one.engine);
-  assert.equal(info.sources, 1, 'sources this device does not follow drop out');
+  const info = await one.backup();
+  assert.equal(info.sources, 2, 'the source only the other device follows is kept');
   assert.equal((await w.archiveFiles()).length, 2, 'the losing try trashed its chunk, the old chunk is swept');
+});
+
+test('a backup keeps archived sources this device has not synced, and keeps unfollowed ones marked', async () => {
+  const w = world();
+  await w.put('folder-alpha', 'ops-d-1.jsonl.gz', [link('a1', 'x', t0)]);
+  await w.put('folder-bravo', 'ops-d-1.jsonl.gz', [link('b1', 'x', t0)]);
+  const one = await w.device('dev1', [drive('folder-alpha'), drive('folder-bravo')]);
+  const two = await w.device('dev2', [drive('folder-alpha')]);
+  for (const d of [one, two]) await d.engine.use(d.list);
+  await w.clock.advance(1000);
+  await one.backup();
+  const archived = async () => {
+    let seeds: ArchivedSource[] = [];
+    await new Archive(w.owner(), 'dev3', w.clock.now).restore({ dump: () => [], seed: async d => { seeds = d as ArchivedSource[]; return []; } },
+      [drive('folder-alpha'), drive('folder-bravo')].map(target => ({ source: sourceId(target), target })));
+    return Object.fromEntries(seeds.map(s => [s.id, [s.records.length, !!s.unfollowed]]));
+  };
+
+  await two.backup(['drive:folder-alpha', 'drive:folder-bravo']);
+  assert.deepEqual(await archived(), { 'drive:folder-alpha': [1, false], 'drive:folder-bravo': [1, false] }, 'followed but not synced here');
+  await two.backup(['drive:folder-alpha']);
+  assert.deepEqual(await archived(), { 'drive:folder-alpha': [1, false], 'drive:folder-bravo': [1, KEEP_UNFOLLOWED] });
 });
 
 test('a large archive splits into chunks under the decode limits and restores whole', async () => {
@@ -157,7 +180,7 @@ test('a large archive splits into chunks under the decode limits and restores wh
   };
   const archive = new Archive(w.owner(), 'dev1', w.clock.now);
   const started = Date.now();
-  const info = await archive.backup(engine);
+  const info = await archive.backup(engine, new Set(sources.map(s => s.id)));
   assert.equal(info.records, SOURCES * LINKS);
   assert.equal(info.chunks, chunks.length);
   const files: FileMeta[] = await w.b.owner.listPrivate();

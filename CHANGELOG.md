@@ -2,6 +2,8 @@
 
 ## 2026-12-01
 
+- A backup no longer drops archived sources this device hasn't synced (another device's follows, or one just added).  A source you unfollow stays in the archive, marked unfollowed, for now.
+
 - Moving your trove to a new folder (the encryption toggle) no longer loses what another device wrote: it first reads the folder again, a device that wrote to the old folder before noticing the move carries those records over, and the old folder is trashed only once the move is half an hour old.  An open app re-reads your follows, settings, and folder when the tab comes back and every 10 minutes.  The add window reads only your private state instead of your whole trove, and its tag suggestions (your tags first, then your follows') come from the app.
 
 - A followed Drive folder that its owner trashes or deletes now vanishes (after the usual two strikes an hour apart) instead of syncing as empty and dropping every link.  Checked on real Drive: a gone folder lists by key as `200, files: []`, never 404, so an empty listing now asks for the folder's own `trashed` flag.  Both Drive fakes behave the same way.

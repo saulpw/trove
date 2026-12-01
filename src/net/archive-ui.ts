@@ -64,7 +64,7 @@ async function backupNow(): Promise<void> {
   state = 'Backing up…';
   renderBackup();
   try {
-    await archive.backup(host.engine);
+    await archive.backup(host.engine, new Set(host.own()?.follows().map(f => f.source)));
     state = '';
     archived = null;
   } catch (e) {
