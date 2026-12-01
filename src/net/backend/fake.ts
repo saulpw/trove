@@ -187,8 +187,10 @@ export class FakeOwner implements Owner {
     return { email: this.email, folderId: this.folderId };
   }
 
-  listPublished(): Promise<FileMeta[]> {
-    return this.b.listSource({ kind: 'drive', folderId: this.folderId });
+  /** A trashed folder's files are trashed with it, so the owner's listing is empty rather than an error. */
+  async listPublished(): Promise<FileMeta[]> {
+    await this.b.gate('list', this.folderId);
+    return [...this.b.folders.get(this.folderId)?.values() ?? []].map(e => ({ ...e.meta })).filter(m => m.kind !== 'other');
   }
 
   async readPublished(id: string): Promise<Bytes> {

@@ -94,11 +94,11 @@ export function fakeDriveFetch(d: FakeDrive): typeof fetch {
       const parent = /^'([\w-]+)' in parents/.exec(q)?.[1];
       const named = / and name='((?:[^'\\]|\\.)*)'/.exec(q)?.[1]?.replace(/\\(.)/g, '$1');
       const mime = /mimeType='([^']+)'/.exec(q)?.[1];
-      if (!parent) return json({ files: [] });
-      const folder = d.meta.get(parent);
-      if (key && !folder) return notFound();
+      const folder = parent && d.meta.get(parent);
+      // gone-folder: real Drive lists a trashed or deleted folder as empty, never 404
+      if (!parent || (key && (!folder || folder.trashed))) return json({ files: [] });
       if ((parent === 'appDataFolder') !== (url.searchParams.get('spaces') === 'appDataFolder')) return json({ files: [] });
-      let files = [...d.meta.values()].filter(f => !f.trashed && f.parents.includes(parent)
+      let files = [...d.meta.values()].filter(f => !f.trashed && !(folder && folder.trashed) && f.parents.includes(parent)
         && (key ? folder?.anyone : f.owner === auth));
       if (named !== undefined) files = files.filter(f => f.name === named);
       if (mime) files = files.filter(f => f.mimeType === mime);
@@ -153,7 +153,7 @@ export function fakeDriveFetch(d: FakeDrive): typeof fetch {
     }
     if (one && method === 'GET') {
       const mine = !!f && !!auth && f.owner === auth;
-      const byKey = !!f && !auth && !!key && !f.trashed && shared(f);
+      const byKey = !!f && !auth && !!key && shared(f);
       if (!f || !(mine || byKey)) return notFound();
       if (url.searchParams.get('alt') === 'media') {
         if (byKey && d.sorryNoCors) return corsFailure();

@@ -2,6 +2,8 @@
 
 ## 2026-12-01
 
+- A followed Drive folder that its owner trashes or deletes now vanishes (after the usual two strikes an hour apart) instead of syncing as empty and dropping every link.  Checked on real Drive: a gone folder lists by key as `200, files: []`, never 404, so an empty listing now asks for the folder's own `trashed` flag.  Both Drive fakes behave the same way.
+
 - `make build` no longer builds the Drive probe page; `make probe-run` builds it itself.  Removed unused code: `archiveEntries`, `ScoredLink.myVote`, `DriveBackend.budgetState()`, `SyncEngine.folded()` (tests read the fold from `subscribe()`).
 
 - Security review fixes for the networked app.  "save" no longer publishes the followed source's folder ID (which is that trove's read key) or full URL: a save's `via` now says `drive` or the plain URL's origin.  `?backend=fake` keeps its own localStorage keys, so opening a demo link can no longer move a signed-out user's real follows into the demo or mark their ratings as imported.

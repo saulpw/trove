@@ -6,7 +6,10 @@ import type { TokenSource } from '../../src/net/backend/google';
 import { memoryBudgetStore, RATE, type RateConfig } from '../../src/net/backend/rate';
 import { BackendError, type FileMeta } from '../../src/net/backend/types';
 import { fakeDriveFetch, KEY, newDrive, put, sharedFolder, type FakeDrive } from './backend-fakedrive';
+import { Cache, memoryStore } from '../../src/net/backend/cache';
+import { POLICY, SyncEngine } from '../../src/net/sync';
 import { link } from './core-fixtures';
+import { foldOf, TestClock } from './sync-clock';
 
 const FOLDER = 'sharedfolder0001';
 const SRC = { kind: 'drive', folderId: FOLDER } as const;
@@ -259,4 +262,39 @@ test('newPublished makes a second shared folder that writes go to; connect pins 
   assert.equal((await owner.connect(false, second.folderId)).folderId, second.folderId);
   await owner.trash(second.folderId);
   assert.equal((await owner.connect(false, second.folderId)).folderId, first.folderId);
+});
+
+test('a trashed or deleted folder lists as empty on Drive, so listSource checks the folder and reports notfound', async () => {
+  const { d, drive } = setup();
+  seed(d, 2);
+  assert.equal((await drive.listSource(SRC)).length, 2);
+  d.meta.get(FOLDER)!.trashed = true;
+  await assert.rejects(drive.listSource(SRC), errCode('notfound'));
+  d.meta.delete(FOLDER);
+  await assert.rejects(drive.listSource(SRC), errCode('notfound'));
+  sharedFolder(d, 'emptyfolder0001', {});
+  assert.deepEqual(await drive.listSource({ kind: 'drive', folderId: 'emptyfolder0001' }), [], 'a live empty folder is just empty');
+});
+
+test('sync over Drive: a trashed folder vanishes after two strikes and its links are never pruned', async () => {
+  const { d, drive, clock } = setup();
+  sharedFolder(d, FOLDER, { 'ops-d-1.jsonl.gz': await encodeOps([link('a', 'games', clock.t)]) });
+  const sync = new TestClock(clock.t);
+  const engine = new SyncEngine({ backend: drive, cache: new Cache(memoryStore()), clock: sync, policy: { ...POLICY, emitDelayMs: 0 } });
+  const folded = foldOf(engine);
+  await engine.start();
+  await engine.follow(SRC);
+  await sync.advance(1000);
+  const records = () => engine.dump()[0].records.length;
+  assert.equal(records(), 1);
+  d.meta.get(FOLDER)!.trashed = true;
+  await engine.checkNow();
+  assert.equal(records(), 1, 'the first empty listing prunes nothing');
+  assert.equal(engine.status().sources[0].vanished, false);
+  await sync.advance(POLICY.vanishAfterMs);
+  await engine.checkNow();
+  assert.equal(engine.status().sources[0].vanished, true);
+  assert.equal(records(), 1);
+  assert.equal(folded().entries.size, 0, 'a vanished source leaves the live fold');
+  engine.stop();
 });

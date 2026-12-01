@@ -83,3 +83,16 @@ test('?backend=fake gives the demo backend, whose sources decode as ops', async 
   assert.equal(rejected, 0);
   assert.equal(records.length, 3);
 });
+
+test('a trashed published folder: followers get notfound, the owner lists it as empty, as on Drive', async () => {
+  const { b } = fake();
+  b.owner.signedIn = true;
+  const { folderId } = await b.owner.connect(false);
+  await b.owner.appendOps('dev', bytes('one'));
+  await b.owner.newPublished();
+  const stale = Object.assign(b.owner.device(), { signedIn: true });
+  await stale.connect(false, folderId);
+  await b.owner.trash(folderId);
+  await assert.rejects(b.listSource({ kind: 'drive', folderId }), (e: BackendError) => e.code === 'notfound');
+  assert.deepEqual(await stale.listPublished(), []);
+});

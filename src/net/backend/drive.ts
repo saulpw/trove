@@ -111,7 +111,16 @@ export class DriveBackend implements Backend {
       if (!res.ok) throw await errorOf(res, 'list folder', this.rate.blockBackoffMs);
       return res.json() as Promise<FileList>;
     });
+    if (!files.length) await this.folderLive(src.folderId, key);
     return files.map(toMeta).filter(f => f.kind !== 'other');
+  }
+
+  /** Drive lists a trashed or deleted folder as empty, never 404; only the folder's own metadata tells. */
+  private async folderLive(id: string, key: string): Promise<void> {
+    const q = new URLSearchParams({ fields: 'id,trashed', key });
+    const res = await send(this.fetch, `${FILES}/${encodeURIComponent(id)}?${q}`, { credentials: 'omit' }, 'check folder');
+    if (!res.ok) throw await errorOf(res, 'check folder', this.rate.blockBackoffMs);
+    if ((await res.json() as DriveFile).trashed) throw new BackendError('notfound', 'check folder: the folder is in the trash');
   }
 
   private latch(what: string): BackendError {
