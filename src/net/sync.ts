@@ -2,7 +2,7 @@ import type { Cache, SourceState } from './backend/cache';
 import { limiter } from './backend/rate';
 import { BackendError, type Backend, type Bytes, type FileMeta } from './backend/types';
 import { decodeOps, importKey } from './core/codec';
-import { fold, type Folded } from './core/fold';
+import { fold, type Folded, type SourceOps } from './core/fold';
 import type { Rec } from './core/records';
 import { sourceId, type FollowTarget } from './core/share';
 
@@ -40,6 +40,20 @@ export const systemClock: Clock = {
 };
 
 export const BLOCKED_NOTICE = 'Google is rate-limiting your network';
+
+/** The fold author of the signed-in owner's own records. */
+export const SELF = 'self';
+
+/** Where follows live (the owner's private Drive state, or this browser when signed out); `OwnTrove` is one. */
+export interface FollowList {
+  follows(): readonly { target: FollowTarget }[];
+  /** -> unsubscribe */
+  subscribe(fn: () => void): () => void;
+  /** the owner's published records, folded as author `SELF` */
+  records?(): readonly Rec[];
+}
+
+const keyOf = (t: FollowTarget): string => (t.kind === 'drive' ? t.key ?? '' : '');
 
 export interface SourceStatus {
   id: string;
@@ -80,6 +94,8 @@ interface Src {
   files: Map<string, Decoded>;
   listing: Promise<void> | null;
   key?: Promise<CryptoKey>;
+  /** files that answered 404 once; the relist that follows shows whether compaction removed them */
+  gone: Set<string>;
 }
 
 interface Job { src: Src; meta: FileMeta; notBefore: number; tries: number; active: boolean }
@@ -120,6 +136,10 @@ export class SyncEngine {
   private wakeTimer: unknown = null;
   private running = false;
   private listRun = limiter(() => this.policy.listings);
+  private list: FollowList | null = null;
+  private unsubscribe: (() => void) | null = null;
+  private loaded = false;
+  private reconciling: Promise<void> = Promise.resolve();
 
   constructor(deps: SyncDeps) {
     this.backend = deps.backend;
@@ -134,7 +154,10 @@ export class SyncEngine {
       const s = this.add(state);
       for (const f of await this.cache.filesOf(state.id)) await this.decode(s, f.id, f.bytes);
       this.queueMissing(s);
+      await this.pruneIfComplete(s);
     }
+    this.loaded = true;
+    await this.reconcile();
     this.running = true;
     this.foldDirty = true;
     this.emit();
@@ -159,14 +182,45 @@ export class SyncEngine {
 
   folded(): Folded { return this.current; }
 
-  /** -> the source ID, which is also its author in the fold */
+  /** Follow exactly what `list` holds from now on, and fold its own records as `SELF`; null detaches. */
+  use(list: FollowList | null): Promise<void> {
+    this.unsubscribe?.();
+    this.list = list;
+    this.unsubscribe = list?.subscribe(() => { void this.logged(this.reconcile()); }) ?? null;
+    return this.reconcile();
+  }
+
+  private reconcile(): Promise<void> {
+    const run = async () => {
+      if (!this.loaded) return;
+      this.foldDirty = true;
+      if (this.list) {
+        const want = new Map(this.list.follows().map(f => [sourceId(f.target), f.target]));
+        for (const id of [...this.srcs.keys()]) if (!want.has(id)) await this.unfollow(id);
+        for (const t of want.values()) await this.follow(t);
+      }
+      this.changed();
+    };
+    this.reconciling = this.reconciling.then(run, run);
+    return this.reconciling;
+  }
+
+  /** -> the source ID, which is also its author in the fold.  With a list attached, change the list instead. */
   async follow(target: FollowTarget): Promise<string> {
     const id = sourceId(target);
-    if (!this.srcs.has(id)) {
+    const have = this.srcs.get(id);
+    if (!have) {
       const s = this.add({ id, target, listing: [], listedAt: 0, changedAt: 0, nextPollAt: 0, failures: 0 });
       await this.cache.putSource(s.state);
       this.changed();
       this.wake();
+    } else if (keyOf(have.state.target) !== keyOf(target)) {
+      have.state.target = target;
+      delete have.key;
+      for (const f of await this.cache.filesOf(id)) await this.decode(have, f.id, f.bytes);
+      await this.cache.putSource(have.state);
+      this.foldDirty = true;
+      this.changed();
     }
     return id;
   }
@@ -197,7 +251,7 @@ export class SyncEngine {
         if (f.error) unreadable++;
       }
       return {
-        id, target, files: listing.length, have: s.files.size, queued: queuedBy.get(id) ?? 0, checking: s.listing !== null,
+        id, target, files: listing.length, have: listing.filter(f => s.files.has(f.id)).length, queued: queuedBy.get(id) ?? 0, checking: s.listing !== null,
         listedAt, changedAt, nextPollAt, failures, ...(lastError ? { lastError } : {}), rejected, unreadable,
       };
     });
@@ -212,7 +266,7 @@ export class SyncEngine {
   }
 
   private add(state: SourceState): Src {
-    const s: Src = { state, files: new Map(), listing: null };
+    const s: Src = { state, files: new Map(), listing: null, gone: new Set() };
     this.srcs.set(state.id, s);
     return s;
   }
@@ -268,10 +322,10 @@ export class SyncEngine {
       else if (listing.length !== st.listing.length || st.listing.some(f => !ids.has(f.id))) st.changedAt = now;
       Object.assign(st, { listing, listedAt: now, failures: 0, nextPollAt: now + this.pollEvery(now - st.changedAt) });
       delete st.lastError;
-      for (const id of s.files.keys()) if (!ids.has(id)) { s.files.delete(id); this.foldDirty = true; }
       for (const [id, j] of this.jobs) if (j.src === s && !ids.has(id)) this.jobs.delete(id);
-      await this.cache.prune(st.id, ids);
+      for (const id of s.gone) if (!ids.has(id)) s.gone.delete(id);
       this.queueMissing(s);
+      await this.pruneIfComplete(s);
     } catch (e) {
       if (!this.live(s)) return;
       const now = this.clock.now();
@@ -280,6 +334,14 @@ export class SyncEngine {
       st.nextPollAt = now + this.retryDelay(st.failures);
     }
     if (this.live(s)) await this.cache.putSource(st);
+  }
+
+  /** Files a listing dropped stay folded until every listed file is in, so a compaction never leaves a gap. */
+  private async pruneIfComplete(s: Src): Promise<void> {
+    const ids = new Set(s.state.listing.map(f => f.id));
+    if (!s.state.listedAt || [...ids].some(id => !s.files.has(id))) return;
+    for (const id of s.files.keys()) if (!ids.has(id)) { s.files.delete(id); this.foldDirty = true; }
+    await this.cache.prune(s.state.id, ids);
   }
 
   private nextJob(now: number): Job | null {
@@ -319,6 +381,12 @@ export class SyncEngine {
         if (be.code === 'blocked') this.blockedUntil = Math.max(this.blockedUntil, job.notBefore);
         return;
       }
+      if (be.code === 'notfound' && !s.gone.has(meta.id)) {
+        s.gone.add(meta.id);
+        this.jobs.delete(meta.id);
+        void this.poll(s);
+        return;
+      }
       s.state.lastError = { code: be.code, message: be.message, at: now };
       if (++job.tries >= this.policy.fileTries) this.jobs.delete(meta.id);
       else job.notBefore = now + this.retryDelay(job.tries);
@@ -329,6 +397,7 @@ export class SyncEngine {
     await this.decode(s, meta.id, bytes);
     this.jobs.delete(meta.id);
     this.foldDirty = true;
+    if (this.live(s)) await this.pruneIfComplete(s);
   }
 
   private wake(): void {
@@ -357,9 +426,12 @@ export class SyncEngine {
   private emit(): void {
     if (this.foldDirty) {
       this.foldDirty = false;
-      this.current = fold([...this.srcs.values()].map(s => ({
+      const sources: SourceOps[] = [...this.srcs.values()].map(s => ({
         author: s.state.id, source: s.state.id, records: [...s.files.values()].flatMap(f => f.records),
-      })));
+      }));
+      const own = this.list?.records?.();
+      if (own) sources.push({ author: SELF, source: SELF, records: own });
+      this.current = fold(sources);
       this.send({ type: 'fold', folded: this.current });
     }
     this.send({ type: 'status', status: this.status() });

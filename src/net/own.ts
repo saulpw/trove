@@ -245,6 +245,7 @@ export class OwnTrove {
   private retired = new Set<string>();
   private readonly now: () => number;
   private readonly limits: { files: number; bytes: number };
+  private listeners = new Set<() => void>();
 
   /** Sign in, then rebuild own state and follows from appDataFolder and the published folder. */
   static async open(owner: Owner, interactive: boolean, opts: OwnOptions = {}): Promise<OwnTrove> {
@@ -294,7 +295,7 @@ export class OwnTrove {
     return this.serial(async () => {
       await this.checkRotation();
       await this.pub.load();
-      this.opts.onChange?.();
+      this.notify();
     });
   }
 
@@ -352,8 +353,21 @@ export class OwnTrove {
   /** Files that would not decode (wrong key, damaged); never compacted away. */
   unreadable(): number { return this.pub.unreadable.size + this.priv.unreadable.size; }
 
-  private changed(): void {
+  /** Called after own records or follows change; -> unsubscribe. */
+  subscribe(fn: () => void): () => void {
+    this.listeners.add(fn);
+    return () => this.listeners.delete(fn);
+  }
+
+  private notify(): void {
     this.opts.onChange?.();
+    for (const fn of this.listeners) {
+      try { fn(); } catch (e) { console.error('own listener:', e); }
+    }
+  }
+
+  private changed(): void {
+    this.notify();
     if (this.timer) return;
     this.timer = setTimeout(() => {
       this.timer = null;
@@ -426,7 +440,7 @@ export class OwnTrove {
       this.moveTo(await this.owner.newPublished());
       await this.useKey(key);
       this.pub.pending = compactRecords(this.pub.recs.values());
-      this.opts.onChange?.();
+      this.notify();
       await this.pub.flush();
       this.priv.add({ type: 'setting', id: newOpId(), ts: this.now(), name: PUBLISHED, value: { folderId: this.account.folderId, key, retired: old } });
       await this.priv.flush();
