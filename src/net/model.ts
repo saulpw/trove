@@ -11,6 +11,9 @@ export const BASE = '/net';
 /** Path under `/net` that is the follows page rather than a tag filter. */
 export const FOLLOWS_PATH = '_follows';
 
+/** Why the archive view still shows a link the live view lacks. */
+export type Gone = 'deleted' | 'vanished' | 'dropped';
+
 export interface NetLink extends Link {
   holders: string[];
   /** brought in by an upvote alone */
@@ -18,6 +21,7 @@ export interface NetLink extends Link {
   /** score per active tag, shown when the filter has more than one */
   tagScores: [string, number][];
   mine: boolean;
+  gone?: Gone;
 }
 
 /** `/net/games/-retro` -> the path below `/net`, '' at the root. */
@@ -130,6 +134,7 @@ export function ago(ms: number, now: number): string {
 
 export function sourceLine(s: SourceStatus, now: number): string {
   const parts = [s.checking ? 'checking…' : `synced ${ago(s.listedAt, now)}`, `${s.have}/${s.files} files`];
+  if (s.vanished) parts.push('folder gone (deleted or unshared); its links stay in the archive view');
   if (s.queued) parts.push(`${s.queued} queued`);
   if (s.unreadable) parts.push(`${s.unreadable} unreadable (wrong or missing key?)`);
   if (s.rejected) parts.push(`${s.rejected} records rejected`);

@@ -1,7 +1,7 @@
 import type { Cache, SourceState } from './backend/cache';
 import { limiter } from './backend/rate';
 import { BackendError, type Backend, type Bytes, type FileMeta } from './backend/types';
-import { decodeOps, importKey } from './core/codec';
+import { decodeOps, encodeOps, importKey } from './core/codec';
 import { fold, type Folded, type SourceOps } from './core/fold';
 import type { Rec } from './core/records';
 import { sourceId, type FollowTarget } from './core/share';
@@ -73,6 +73,8 @@ export interface SourceStatus {
   rejected: number;
   /** downloaded files that would not decode (wrong key, damaged, too large) */
   unreadable: number;
+  /** the last listing found no folder: deleted, or no longer shared */
+  vanished: boolean;
 }
 
 export interface SyncStatus {
@@ -88,10 +90,24 @@ export type SyncEvent = { type: 'fold'; folded: Folded } | { type: 'status'; sta
 
 interface Decoded { records: readonly Rec[]; rejected: number; error?: string }
 
+/** One source as the community archive keeps it: state, cursor, and every record its files hold. */
+export interface SourceDump {
+  id: string;
+  target: FollowTarget;
+  listing: FileMeta[];
+  listedAt: number;
+  changedAt: number;
+  /** listed file IDs whose records are all in `records`: a restoring device skips downloading them */
+  covered: string[];
+  records: Rec[];
+  vanished: boolean;
+}
+
 interface Src {
   state: SourceState;
-  /** downloaded files of the current listing, by file ID */
+  /** downloaded files of the current listing, by file ID, plus the archive seed under `seedId` */
   files: Map<string, Decoded>;
+  covered: Set<string>;
   listing: Promise<void> | null;
   key?: Promise<CryptoKey>;
   /** files that answered 404 once; the relist that follows shows whether compaction removed them */
@@ -116,6 +132,10 @@ const before = (a: Job, b: Job): boolean =>
     || b.meta.modified - a.meta.modified) < 0;
 
 const asBackendError = (e: unknown): BackendError => (e instanceof BackendError ? e : new BackendError('http', (e as Error).message));
+
+const seedId = (source: string): string => `seed:${source}`;
+
+const isVanished = (st: SourceState): boolean => st.failures > 0 && st.lastError?.code === 'notfound';
 
 const newestModified = (files: readonly FileMeta[]): number => files.reduce((m, f) => Math.max(m, f.modified), 0);
 
@@ -233,6 +253,47 @@ export class SyncEngine {
     this.changed();
   }
 
+  /** Sources with nothing downloaded yet take the archive's records and cursor, so only newer files download. */
+  async seed(dumps: readonly SourceDump[]): Promise<string[]> {
+    const seeded: string[] = [];
+    for (const d of dumps) {
+      const id = sourceId(d.target);
+      const have = this.srcs.get(id);
+      if (id !== d.id || (have && [...have.files.values()].some(f => f.records.length))) continue;
+      const listed = new Set(d.listing.map(f => f.id));
+      const state: SourceState = {
+        id, target: d.target, listing: d.listing, listedAt: d.listedAt, changedAt: d.changedAt, nextPollAt: 0, failures: 0,
+        seed: d.covered.filter(f => listed.has(f)),
+      };
+      if (have) for (const [fid, j] of this.jobs) if (j.src === have) this.jobs.delete(fid);
+      const s = this.add(state);
+      s.covered = new Set(state.seed);
+      s.files.set(seedId(id), { records: d.records, rejected: 0 });
+      await this.cache.putFile(id, { id: seedId(id), name: '', kind: 'other', size: 0, modified: 0 }, await encodeOps(d.records), this.clock.now());
+      await this.cache.putSource(state);
+      this.queueMissing(s);
+      seeded.push(id);
+    }
+    if (seeded.length) {
+      this.foldDirty = true;
+      this.changed();
+      this.wake();
+    }
+    return seeded;
+  }
+
+  /** Every followed source, vanished ones included, for the community archive. */
+  dump(): SourceDump[] {
+    return [...this.srcs.values()].map(s => {
+      const { id, target, listing, listedAt, changedAt } = s.state;
+      const covered = listing.map(f => f.id).filter(f => s.covered.has(f) || (s.files.has(f) && !s.files.get(f)!.error));
+      return {
+        id, target, listing, listedAt, changedAt, covered,
+        records: [...s.files.values()].flatMap(f => f.records), vanished: isVanished(s.state),
+      };
+    });
+  }
+
   /** List one source (or all) now, whatever its schedule; resolves when the listing is in. */
   async checkNow(id?: string): Promise<void> {
     const srcs = id === undefined ? [...this.srcs.values()] : [this.srcs.get(id)].filter(s => s !== undefined);
@@ -251,8 +312,9 @@ export class SyncEngine {
         if (f.error) unreadable++;
       }
       return {
-        id, target, files: listing.length, have: listing.filter(f => s.files.has(f.id)).length, queued: queuedBy.get(id) ?? 0, checking: s.listing !== null,
+        id, target, files: listing.length, have: listing.filter(f => this.has(s, f.id)).length, queued: queuedBy.get(id) ?? 0, checking: s.listing !== null,
         listedAt, changedAt, nextPollAt, failures, ...(lastError ? { lastError } : {}), rejected, unreadable,
+        vanished: isVanished(s.state),
       };
     });
     const blocked = this.blockedUntil > this.clock.now();
@@ -266,12 +328,14 @@ export class SyncEngine {
   }
 
   private add(state: SourceState): Src {
-    const s: Src = { state, files: new Map(), listing: null, gone: new Set() };
+    const s: Src = { state, files: new Map(), covered: new Set(state.seed), listing: null, gone: new Set() };
     this.srcs.set(state.id, s);
     return s;
   }
 
   private live(s: Src): boolean { return this.srcs.get(s.state.id) === s; }
+
+  private has(s: Src, fileId: string): boolean { return s.files.has(fileId) || s.covered.has(fileId); }
 
   private logged(p: Promise<void>): Promise<void> {
     return p.catch(e => console.error('sync:', e));
@@ -280,7 +344,7 @@ export class SyncEngine {
   private async decode(s: Src, id: string, bytes: Bytes): Promise<void> {
     const t = s.state.target;
     try {
-      const key = t.kind === 'drive' && t.key ? await (s.key ??= importKey(t.key)) : undefined;
+      const key = id !== seedId(s.state.id) && t.kind === 'drive' && t.key ? await (s.key ??= importKey(t.key)) : undefined;
       s.files.set(id, await decodeOps(bytes, key, this.clock.now()));
     } catch (e) {
       s.files.set(id, { records: [], rejected: 0, error: (e as Error).message });
@@ -289,7 +353,7 @@ export class SyncEngine {
 
   private queueMissing(s: Src): void {
     for (const meta of s.state.listing) {
-      if (!s.files.has(meta.id) && !this.jobs.has(meta.id)) this.jobs.set(meta.id, { src: s, meta, notBefore: 0, tries: 0, active: false });
+      if (!this.has(s, meta.id) && !this.jobs.has(meta.id)) this.jobs.set(meta.id, { src: s, meta, notBefore: 0, tries: 0, active: false });
     }
   }
 
@@ -313,6 +377,7 @@ export class SyncEngine {
 
   private async relist(s: Src): Promise<void> {
     const st = s.state;
+    const wasVanished = isVanished(st);
     try {
       const listing = await this.backend.listSource(st.target);
       if (!this.live(s)) return;
@@ -333,13 +398,20 @@ export class SyncEngine {
       st.lastError = { code: asBackendError(e).code, message: (e as Error).message, at: now };
       st.nextPollAt = now + this.retryDelay(st.failures);
     }
+    if (isVanished(st) !== wasVanished) this.foldDirty = true;
     if (this.live(s)) await this.cache.putSource(st);
   }
 
-  /** Files a listing dropped stay folded until every listed file is in, so a compaction never leaves a gap. */
+  /** Files a listing dropped stay folded until every listed file is in, so a compaction never leaves a gap; the seed stays while it covers a listed file. */
   private async pruneIfComplete(s: Src): Promise<void> {
     const ids = new Set(s.state.listing.map(f => f.id));
-    if (!s.state.listedAt || [...ids].some(id => !s.files.has(id))) return;
+    if (!s.state.listedAt || [...ids].some(id => !this.has(s, id))) return;
+    if (s.covered.size && ![...s.covered].some(id => ids.has(id))) {
+      s.covered.clear();
+      delete s.state.seed;
+      await this.cache.putSource(s.state);
+    }
+    if (s.covered.size) ids.add(seedId(s.state.id));
     for (const id of s.files.keys()) if (!ids.has(id)) { s.files.delete(id); this.foldDirty = true; }
     await this.cache.prune(s.state.id, ids);
   }
@@ -426,7 +498,7 @@ export class SyncEngine {
   private emit(): void {
     if (this.foldDirty) {
       this.foldDirty = false;
-      const sources: SourceOps[] = [...this.srcs.values()].map(s => ({
+      const sources: SourceOps[] = [...this.srcs.values()].filter(s => !isVanished(s.state)).map(s => ({
         author: s.state.id, source: s.state.id, records: [...s.files.values()].flatMap(f => f.records),
       }));
       const own = this.list?.records?.();

@@ -166,7 +166,7 @@ test('polling: active sources hourly, quiet ones daily, dormant ones monthly; fa
   assert.equal(old.nextPollAt - clock.t, HOUR, 'and the source is active again');
 });
 
-test('files that leave a listing are pruned from cache and fold; a source that vanishes keeps its files', async () => {
+test('files that leave a listing are pruned from cache and fold; a vanished source leaves the live fold but keeps its files', async () => {
   const { clock, b, engine, cache, urls, put } = setup();
   const ops = await put('folder-a', 'ops-d-1.jsonl.gz', [link('a', 'x', t0)]);
   await put('folder-a', 'ops-d-2.jsonl.gz', [link('b', 'x', t0)]);
@@ -184,8 +184,12 @@ test('files that leave a listing are pruned from cache and fold; a source that v
   b.folders.delete('folder-a');
   await engine.checkNow();
   await clock.advance(1000);
-  assert.deepEqual(urls(), [U('b'), U('c')]);
+  assert.deepEqual(urls(), []);
   assert.equal(engine.status().sources[0].lastError?.code, 'notfound');
+  assert.equal(engine.status().sources[0].vanished, true);
+  const [dump] = engine.dump();
+  assert.deepEqual(dump.records.map(r => (r as { url: string }).url).sort(), [U('b'), U('c')], 'the archive still gets them');
+  assert.equal(dump.vanished, true);
 });
 
 test('unfollow drops the source, its queue, and its cached files', async () => {

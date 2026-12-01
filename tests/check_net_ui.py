@@ -4,7 +4,8 @@
 Serves _build with Netlify's /net/* fallback, then drives Chromium through:
 signed-out follow, cold-start progress, connect, vote (root and tag page),
 save, the share panel and encryption rotation, the Google block notice, the
-bookmarklet popup add, and unfollow.  Fails on any CSP violation or page
+bookmarklet popup add, unfollow, and the community archive (back up now, a
+vanished source kept in the archive view).  Fails on any CSP violation or page
 error.  With an output directory, saves desktop and phone screenshots there.
 
 usage: check_net_ui.py BUILD_DIR [SCREENSHOT_DIR]
@@ -24,8 +25,8 @@ PHONE = {"width": 390, "height": 844}
 
 def serve(root):
     class Handler(http.server.SimpleHTTPRequestHandler):
-        def log_message(self, *args):
-            pass
+        def log_message(self, format: str, *args: object) -> None:
+            del format, args
 
         def send_head(self):
             path = self.path.split("?")[0]
@@ -170,17 +171,38 @@ def check(run):
     expect(pg.locator('.source[data-source="drive:fake-bob-folder"]')).to_contain_text("synced just now")
     run.shot("09-follows-signed-in")
 
+    print("archive: back up now, a source vanishes, the archive view keeps its links")
+    expect(pg.locator("#backup-status")).to_contain_text("Last backup")
+    pg.click("#backup-now")
+    expect(pg.locator("#backup-status")).to_contain_text("Last backup just now", timeout=10000)
+    assert pg.evaluate("async () => (await window.troveNet.backend.owner.listPrivate()).some(f => f.name === 'archive.jsonl.gz')")
+    pg.evaluate("""async () => {
+      window.troveNet.backend.folders.delete('fake-carol-folder');
+      await window.troveNet.engine.checkNow('drive:fake-carol-folder');
+    }""")
+    expect(pg.locator('.source[data-source="drive:fake-carol-folder"]')).to_contain_text("folder gone")
+    pg.click('h1 a[data-nav=""]')
+    osm = "https://www.openstreetmap.org/"
+    expect(run.card(nethack)).to_be_visible()
+    expect(run.card(osm)).to_have_count(0)
+    pg.select_option("#view-select", "archive")
+    expect(run.card(osm).locator(".gone-mark")).to_have_text("source vanished")
+    expect(run.card(nethack).locator(".gone-mark")).to_have_count(0)
+    run.shot("10-archive-view")
+    pg.select_option("#view-select", "live")
+    expect(run.card(osm)).to_have_count(0)
+
     if run.shots:
         print("phone width")
         pg.set_viewport_size(PHONE)
         pg.evaluate("() => window.troveNet.own().flush()")
         pg.goto(run.base + "/net/?backend=fake")
         expect(run.card(nethack)).to_be_visible(timeout=10000)
-        run.shot("10-phone-root")
+        run.shot("11-phone-root")
         pg.click('a[data-nav="/_follows"]')
-        run.shot("11-phone-follows")
+        run.shot("12-phone-follows")
         pg.click("#share-btn")
-        run.shot("12-phone-share")
+        run.shot("13-phone-share")
 
 
 def main():

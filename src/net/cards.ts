@@ -2,13 +2,15 @@ import { parseTags } from '../links';
 import { esc, formatDate, isThumbnailUrl } from '../render';
 import { isUserTag, renderTag } from '../tags';
 import type { Vote } from './core/records';
-import type { NetLink } from './model';
+import type { Gone, NetLink } from './model';
 
 export interface CardOptions {
   /** the owner's votes on a URL for the active tags */
   votes(url: string): Vote[];
   signedIn: boolean;
 }
+
+const GONE: Record<Gone, string> = { deleted: 'deleted by its source', vanished: 'source vanished', dropped: 'no longer published' };
 
 const act = (name: string, label: string, title: string, cls = ''): string =>
   `<span class="net-act ${cls}" data-act="${name}" role="button" tabindex="0" title="${esc(title)}">${label}</span>`;
@@ -39,7 +41,7 @@ export function renderNetCards(links: readonly NetLink[], o: CardOptions): strin
     const voteTitle = o.signedIn ? '' : ' (connect Drive to vote)';
     return `
     <a class="link-anchor" href="${esc(l.url)}" target="_blank" rel="noopener" draggable="false">
-      <div class="link" data-url="${esc(l.url)}" data-title="${esc(l.title ?? '')}"${tags.length ? ` data-tags="${esc(tags.join(' '))}"` : ''}>
+      <div class="link${l.gone ? ' gone' : ''}" data-url="${esc(l.url)}" data-title="${esc(l.title ?? '')}"${tags.length ? ` data-tags="${esc(tags.join(' '))}"` : ''}>
         <div class="card-body">
           <div class="card-rating">
             ${act('up', '▲', `Upvote${voteTitle}`, `vote-up${up ? ' on' : ''}`)}
@@ -47,7 +49,7 @@ export function renderNetCards(links: readonly NetLink[], o: CardOptions): strin
             ${act('down', '▼', `Downvote${voteTitle}`, `vote-down${down ? ' on' : ''}`)}
           </div>
           <div class="card-left">
-            <div class="title-row"><span class="title">${esc(l.title || l.url)}</span></div>
+            <div class="title-row"><span class="title">${esc(l.title || l.url)}</span>${l.gone ? ` <span class="gone-mark">${GONE[l.gone]}</span>` : ''}</div>
             <span class="meta-line">${esc(meta.join(' · '))}</span>
             ${tagScores}
             ${l.notes ? `<div class="notes">${esc(l.notes)}</div>` : ''}

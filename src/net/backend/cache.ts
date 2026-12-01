@@ -16,6 +16,8 @@ export interface SourceState {
   nextPollAt: number;
   failures: number;
   lastError?: { code: BackendErrorCode; message: string; at: number };
+  /** listed file IDs whose records arrived in the archive seed instead of by download */
+  seed?: string[];
 }
 
 type Rows = { files: CachedFile; sources: SourceState };
