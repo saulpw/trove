@@ -114,7 +114,8 @@ export function foldPrivate(recs: Iterable<PrivRec>): PrivState {
   return { follows, settings, names };
 }
 
-const pubKey = (r: Rec): string => {
+/** What a record sets for its author: a later record with the same key supersedes it. */
+export const recordKey = (r: Rec): string => {
   switch (r.type) {
     case 'link': case 'save': return `e ${r.url}`;
     case 'delete': return `d ${r.url}`;
@@ -126,7 +127,7 @@ const pubKey = (r: Rec): string => {
 
 /** Records that fold to the same state for one author: superseded ones dropped, deletes kept unless re-added. */
 export function compactRecords(recs: Iterable<Rec>): Rec[] {
-  const latest = latestBy(recs, pubKey);
+  const latest = latestBy(recs, recordKey);
   return [...latest.values()].filter(r => {
     if (r.type !== 'delete') return true;
     const entry = latest.get(`e ${r.url}`);

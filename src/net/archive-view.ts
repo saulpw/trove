@@ -1,14 +1,22 @@
 import { fold, liveEntries, type Folded, type SourceOps } from './core/fold';
 import type { Rec } from './core/records';
 import { netLinks, type Gone, type NetLink, type NetOptions } from './model';
+import { recordKey } from './own';
 import { SELF, type SourceDump } from './sync';
+
+/** Archived records the engine's own do not supersede; on a timestamp tie (a plain-URL edit keeps `added`) the engine's win. */
+function unsuperseded(held: readonly Rec[], archived: readonly Rec[]): Rec[] {
+  const latest = new Map<string, number>();
+  for (const r of held) latest.set(recordKey(r), Math.max(latest.get(recordKey(r)) ?? -1, r.ts));
+  return archived.filter(r => r.ts > (latest.get(recordKey(r)) ?? -1));
+}
 
 /** Everything ever seen: every followed source (vanished ones too), archived records the engine dropped, and own records. */
 export function archiveFold(dump: readonly SourceDump[], extras: ReadonlyMap<string, readonly Rec[]>, own?: readonly Rec[]): Folded {
   const sources: SourceOps[] = dump.map(d => ({ author: d.id, source: d.id, records: d.records }));
   for (const d of dump) {
-    const recs = extras.get(d.id);
-    if (recs) sources.push({ author: d.id, source: `archive:${d.id}`, records: recs });
+    const recs = unsuperseded(d.records, extras.get(d.id) ?? []);
+    if (recs.length) sources.push({ author: d.id, source: `archive:${d.id}`, records: recs });
   }
   if (own) sources.push({ author: SELF, source: SELF, records: own });
   return fold(sources);

@@ -2,6 +2,8 @@
 
 ## 2026-12-01
 
+- Archive view: when a plain-URL source edits a link (same date, new content), the edit shows rather than whichever version sorted last.
+
 - A backup no longer drops archived sources this device hasn't synced (another device's follows, or one just added).  A source you unfollow stays in the archive, marked unfollowed, for now.
 
 - Moving your trove to a new folder (the encryption toggle) no longer loses what another device wrote: it first reads the folder again, a device that wrote to the old folder before noticing the move carries those records over, and the old folder is trashed only once the move is half an hour old.  An open app re-reads your follows, settings, and folder when the tab comes back and every 10 minutes.  The add window reads only your private state instead of your whole trove, and its tag suggestions (your tags first, then your follows') come from the app.

@@ -194,3 +194,13 @@ test('a large archive splits into chunks under the decode limits and restores wh
   console.log(`archive ${SOURCES}x${LINKS}: ${chunks.length} chunks, ${Math.round(raw / 1e6)} MB raw, `
     + `${Math.round(info.bytes / 1e6 * 10) / 10} MB gzip, backup+restore ${Date.now() - started} ms`);
 });
+
+test('archive view: an edit at the same timestamp, as a plain-URL source makes, beats the archived version', () => {
+  const target: FollowTarget = { kind: 'url', url: 'https://site.example/trove.jsonl' };
+  const id = sourceId(target);
+  const edited = link('a', 'x', t0, { id: 'aaaaaaaa', title: 'edited' });
+  const archived = link('a', 'x', t0, { id: 'zzzzzzzz', title: 'archived' });
+  const dump = [{ id, target, listing: [], listedAt: t0, changedAt: t0, covered: [], records: [edited], vanished: false }];
+  const f = archiveFold(dump, new Map([[id, [archived]]]));
+  assert.equal(f.entries.get(U('a'))?.get(id)?.rec.title, 'edited');
+});
