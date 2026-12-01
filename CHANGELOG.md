@@ -2,6 +2,8 @@
 
 ## 2026-12-01
 
+- Decentralized trove phase 3: storage backends and cache under `src/net/backend/` (not wired into a page yet).  Google Drive reader (folder listing by API key; downloads try `drive.usercontent.google.com` first behind a per-session feature check, then key reads under a tunable rolling budget with a 30-minute latch after Google's block page) and owner (GIS token client with silent renewal, `trove/published` folder shared anyone-with-link, immutable op and snapshot files, checksum-guarded private files in `appDataFolder`).  A plain-URL reader converts trove.saul.pw's `trove.jsonl` to link records.  An in-memory fake backend with scripted latency, failures, and blocks (`?backend=fake`), and an IndexedDB cache of downloaded files and per-source state.
+
 - Decentralized trove phase 0: a throwaway Drive download probe at `/net/probe.html` (built to `_build/net/`).  It lists a public Drive folder by API key and downloads every file by key, by the usercontent host, and by paced key reads, recording status, bytes, sha256, and block/interstitial/CORS outcomes; "Run all in order" runs the whole sequence.  `make probe-fixture` writes the 300-file test fixture; `make probe-run FOLDER=<id>` runs the probe unattended in headless Chromium and saves the results JSON to `.meta/spikes/`.
 
 - Internal refactor, no behavior change: the `Link` type, filtering/sorting, and card rendering moved out of `frontend.ts` into `links.ts`, `filter.ts`, and `render.ts`.  Links now arrive through a `LinkSource` (fetch `/trove.jsonl`), the seam for the decentralized trove.  Added tests for tag-filter matching, search, rating split, JSONL parsing, and card rendering.

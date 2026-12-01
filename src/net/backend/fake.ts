@@ -1,0 +1,186 @@
+import { encodeOps } from '../core/codec';
+import type { LinkRec } from '../core/records';
+import type { FollowTarget } from '../core/share';
+import {
+  BackendError, fileKind, sha256Hex, stamp,
+  type Account, type Backend, type Bytes, type FileMeta, type Held, type Owner,
+} from './types';
+
+export type FakeOp = 'list' | 'read' | 'connect' | 'write' | 'private';
+
+interface Failure { op: FakeOp; match?: string; error: BackendError; times: number }
+
+export interface FakeDeps {
+  now?: () => number;
+  sleep?: (ms: number) => Promise<void>;
+  email?: string;
+  publishedId?: string;
+}
+
+const folderKey = (src: FollowTarget): string => (src.kind === 'drive' ? src.folderId : `url:${src.url}`);
+const copy = (b: Bytes): Bytes => new Uint8Array(b);
+
+/** In-memory backend with scriptable latency, failures, and Google's per-IP block; folders keyed as `folderKey`. */
+export class FakeBackend implements Backend {
+  readonly owner: FakeOwner;
+  readonly folders = new Map<string, Map<string, { meta: FileMeta; bytes: Bytes }>>();
+  readonly calls: { op: FakeOp; target: string }[] = [];
+  latencyMs: number | ((op: FakeOp, target: string) => number) = 0;
+  readonly now: () => number;
+  private sleep: (ms: number) => Promise<void>;
+  private failures: Failure[] = [];
+  private blockedUntil = 0;
+  private n = 0;
+
+  constructor(deps: FakeDeps = {}) {
+    this.now = deps.now ?? Date.now;
+    this.sleep = deps.sleep ?? (ms => new Promise(r => setTimeout(r, ms)));
+    this.owner = new FakeOwner(this, deps.email ?? 'me@example.com', deps.publishedId ?? 'fake-published-folder');
+  }
+
+  folder(id: string): Map<string, { meta: FileMeta; bytes: Bytes }> {
+    let f = this.folders.get(id);
+    if (!f) this.folders.set(id, (f = new Map()));
+    return f;
+  }
+
+  async addFile(folder: string, name: string, bytes: Bytes, modified = this.now()): Promise<FileMeta> {
+    const meta: FileMeta = {
+      id: `fake${String(++this.n).padStart(8, '0')}`, name, kind: fileKind(name), size: bytes.length,
+      sha256: await sha256Hex(bytes), modified,
+    };
+    this.folder(folder).set(meta.id, { meta, bytes: copy(bytes) });
+    return { ...meta };
+  }
+
+  removeFile(folder: string, id: string): void { this.folders.get(folder)?.delete(id); }
+
+  /** The next `times` calls of `op` (whose target or file ID equals `match`, if given) throw `error`. */
+  failNext(op: FakeOp, error: BackendError, { times = 1, match }: { times?: number; match?: string } = {}): void {
+    this.failures.push({ op, match, error, times });
+  }
+
+  /** Reads throw `blocked` with the time left until `ms` from now passes, as Google's latch does. */
+  blockFor(ms: number): void { this.blockedUntil = this.now() + ms; }
+
+  async gate(op: FakeOp, target: string): Promise<void> {
+    this.calls.push({ op, target });
+    const ms = typeof this.latencyMs === 'function' ? this.latencyMs(op, target) : this.latencyMs;
+    if (ms > 0) await this.sleep(ms);
+    const left = this.blockedUntil - this.now();
+    if (op === 'read' && left > 0) throw new BackendError('blocked', 'Google is rate-limiting downloads from this network', { retryAfterMs: left });
+    const i = this.failures.findIndex(f => f.op === op && (f.match === undefined || f.match === target));
+    if (i < 0) return;
+    const f = this.failures[i];
+    if (--f.times <= 0) this.failures.splice(i, 1);
+    throw f.error;
+  }
+
+  async listSource(src: FollowTarget): Promise<FileMeta[]> {
+    const key = folderKey(src);
+    await this.gate('list', key);
+    const f = this.folders.get(key);
+    if (!f) throw new BackendError('notfound', `no folder ${key}`);
+    return [...f.values()].map(e => ({ ...e.meta })).filter(m => m.kind !== 'other').sort((a, b) => a.name.localeCompare(b.name));
+  }
+
+  async readFile(src: FollowTarget, file: FileMeta): Promise<Bytes> {
+    await this.gate('read', file.id);
+    const hit = this.folders.get(folderKey(src))?.get(file.id);
+    if (!hit) throw new BackendError('notfound', `no file ${file.id}`);
+    return copy(hit.bytes);
+  }
+}
+
+export class FakeOwner implements Owner {
+  signedIn = false;
+  private priv = new Map<string, { meta: FileMeta; bytes: Bytes }>();
+
+  constructor(private b: FakeBackend, readonly email: string, readonly folderId: string) {}
+
+  private async ready(op: FakeOp, target: string): Promise<void> {
+    await this.b.gate(op, target);
+    if (!this.signedIn) throw new BackendError('auth', 'Google sign-in needed');
+  }
+
+  async connect(interactive: boolean): Promise<Account> {
+    await this.b.gate('connect', this.folderId);
+    if (interactive) this.signedIn = true;
+    if (!this.signedIn) throw new BackendError('auth', 'Google sign-in needed');
+    this.b.folder(this.folderId);
+    return { email: this.email, folderId: this.folderId };
+  }
+
+  listPublished(): Promise<FileMeta[]> {
+    return this.b.listSource({ kind: 'drive', folderId: this.folderId });
+  }
+
+  async appendOps(device: string, bytes: Bytes): Promise<FileMeta> {
+    await this.ready('write', device);
+    return this.b.addFile(this.folderId, `ops-${device}-${stamp(this.b.now())}.jsonl.gz`, bytes);
+  }
+
+  async writeSnapshot(bytes: Bytes): Promise<FileMeta> {
+    await this.ready('write', 'snapshot');
+    return this.b.addFile(this.folderId, `snapshot-${stamp(this.b.now())}.jsonl.gz`, bytes);
+  }
+
+  async trash(id: string): Promise<void> {
+    await this.ready('write', id);
+    this.b.removeFile(this.folderId, id);
+    this.priv.delete(id);
+  }
+
+  async listPrivate(): Promise<FileMeta[]> {
+    await this.ready('private', 'list');
+    return [...this.priv.values()].map(e => ({ ...e.meta }));
+  }
+
+  async readPrivate(id: string): Promise<Bytes> {
+    await this.ready('private', id);
+    const hit = this.priv.get(id);
+    if (!hit) throw new BackendError('notfound', `no private file ${id}`);
+    return copy(hit.bytes);
+  }
+
+  async writePrivate(name: string, bytes: Bytes, prev?: Held): Promise<FileMeta> {
+    await this.ready('private', name);
+    const changed = (m: FileMeta) => new BackendError('changed', `${name} changed`, { current: { id: m.id, sha256: m.sha256 ?? '' } });
+    const cur = prev && this.priv.get(prev.id);
+    if (cur) {
+      if (cur.meta.sha256 !== prev.sha256) throw changed(cur.meta);
+    } else {
+      const same = [...this.priv.values()].find(e => e.meta.name === name);
+      if (same) throw changed(same.meta);
+    }
+    const id = cur?.meta.id ?? `fakepriv${String(this.priv.size + 1).padStart(6, '0')}`;
+    const meta: FileMeta = { id, name, kind: fileKind(name), size: bytes.length, sha256: await sha256Hex(bytes), modified: this.b.now() };
+    this.priv.set(id, { meta, bytes: copy(bytes) });
+    return { ...meta };
+  }
+}
+
+const DEMO: Record<string, [string, string, string][]> = {
+  'fake-alice-folder': [
+    ['https://www.gutenberg.org/', 'Project Gutenberg', 'books free'],
+    ['https://archive.org/', 'Internet Archive', 'archive books'],
+    ['https://www.nethack.org/', 'NetHack', 'games roguelike'],
+  ],
+  'fake-bob-folder': [
+    ['https://www.nethack.org/', 'NetHack', 'games'],
+    ['https://www.dwarffortressgame.com/', 'Dwarf Fortress', 'games simulation'],
+  ],
+};
+
+/** A fake with two followable sources and some latency, for `?backend=fake`. */
+export async function demoBackend(): Promise<FakeBackend> {
+  const b = new FakeBackend();
+  b.latencyMs = 150;
+  const t0 = Date.parse('2026-11-01T00:00:00Z');
+  for (const [folder, links] of Object.entries(DEMO)) {
+    const recs: LinkRec[] = links.map(([url, title, tags], i) =>
+      ({ type: 'link', id: `${folder}-${i}`, ts: t0 + i * 3_600_000, url, title, tags }));
+    await b.addFile(folder, `snapshot-${stamp(t0)}.jsonl.gz`, await encodeOps(recs));
+  }
+  return b;
+}

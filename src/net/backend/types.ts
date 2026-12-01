@@ -1,0 +1,79 @@
+import type { FollowTarget } from '../core/share';
+
+export type Bytes = Uint8Array<ArrayBuffer>;
+
+export type FileKind = 'ops' | 'snapshot' | 'other';
+
+/** One file in a source.  Published files are never rewritten, so `id` names fixed bytes. */
+export interface FileMeta {
+  id: string;
+  name: string;
+  kind: FileKind;
+  size: number;
+  /** hex; absent when the backend can't say */
+  sha256?: string;
+  /** ms since epoch */
+  modified: number;
+}
+
+export interface Reader {
+  listSource(src: FollowTarget): Promise<FileMeta[]>;
+  readFile(src: FollowTarget, file: FileMeta): Promise<Bytes>;
+}
+
+export interface Account { email: string; folderId: string }
+
+/** A private file last read or written, as the precondition for rewriting it. */
+export interface Held { id: string; sha256: string }
+
+/** The signed-in owner's side: a public folder of immutable files plus private app state. */
+export interface Owner {
+  /** Sign in (a popup only when `interactive`), make `trove/published`, and share it anyone-with-link. */
+  connect(interactive: boolean): Promise<Account>;
+  listPublished(): Promise<FileMeta[]>;
+  appendOps(device: string, bytes: Bytes): Promise<FileMeta>;
+  writeSnapshot(bytes: Bytes): Promise<FileMeta>;
+  trash(id: string): Promise<void>;
+  listPrivate(): Promise<FileMeta[]>;
+  readPrivate(id: string): Promise<Bytes>;
+  /** No `prev`: create, refused as `changed` if `name` exists.  With `prev`: rewrite unless Drive holds other bytes. */
+  writePrivate(name: string, bytes: Bytes, prev?: Held): Promise<FileMeta>;
+}
+
+export interface Backend extends Reader { readonly owner: Owner | null }
+
+export type BackendErrorCode =
+  | 'sharing_refused' // the account may not share anyone-with-link (Workspace policy)
+  | 'blocked'         // Google refuses anonymous downloads from this network; see retryAfterMs
+  | 'throttled'       // our own download budget is spent; see retryAfterMs
+  | 'notfound'
+  | 'auth'            // no usable token, or the API key is refused from this origin
+  | 'changed'         // a private file differs from the one last held
+  | 'checksum'        // bytes differ from Drive's sha256Checksum
+  | 'network'         // fetch threw: offline, or a response without CORS
+  | 'http';
+
+export class BackendError extends Error {
+  constructor(
+    readonly code: BackendErrorCode,
+    message: string = code,
+    readonly extra: { status?: number; reason?: string; retryAfterMs?: number; current?: Held } = {},
+  ) { super(message); }
+
+  get retryAfterMs(): number | undefined { return this.extra.retryAfterMs; }
+}
+
+const KIND_RE = /^(ops|snapshot)-[A-Za-z0-9_.-]+\.jsonl\.gz$/;
+
+export function fileKind(name: string): FileKind {
+  const m = KIND_RE.exec(name);
+  return m ? (m[1] as FileKind) : 'other';
+}
+
+/** `20261201T093000123Z`: sorts as text, safe in a file name. */
+export const stamp = (ms: number): string => new Date(ms).toISOString().replace(/[-:.]/g, '');
+
+export async function sha256Hex(bytes: Uint8Array<ArrayBuffer>): Promise<string> {
+  const d = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes));
+  return Array.from(d, b => b.toString(16).padStart(2, '0')).join('');
+}
