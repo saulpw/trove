@@ -154,11 +154,17 @@ GitHub creates a missing label on first use; make one by hand if you want a spec
 page and asking Claude for tags, a cleaned title, and notes.  It runs the `claude`
 CLI off the local subscription, so it needs no API key; if `ANTHROPIC_API_KEY` is
 set it uses the HTTP API instead.  Run it from a regular terminal after submitting
-untagged links, then `make push-links`.
+untagged links, then `make push-links` and `make deploy-links`.
 
 ### Netlify Deployment
 
-The site auto-deploys from the main branch. Environment variables:
+The site auto-deploys from the main branch.  Pushes to the `links` branch do not
+trigger a build: the issue-processing GitHub Action calls the `NETLIFY_BUILD_HOOK`
+secret itself, and manual edits to `.links/trove-log.jsonl` go live with
+`make push-links MSG="..."` followed by `make deploy-links`, which pushes the
+`links` branch and starts a Netlify build (needs a logged-in `netlify` CLI and `jq`).
+
+Environment variables:
 - `TROVE_USERS` - Comma-separated `username:password` pairs for auth
 - `GITHUB_TOKEN` - GitHub PAT for creating issues
 - `GITHUB_REPO` - Repository in `owner/repo` format

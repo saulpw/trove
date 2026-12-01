@@ -1,6 +1,6 @@
 BUILDDIR := _build
 
-.PHONY: setup setup-worktrees serve add build typecheck test test-js test-csp dedup compact compact-fast extract-inbox import process-issues process-local fill-titles add-user remove-user list-users web-extract web-import pull-links push-links tags create-build-hook normalize-tags autotag rewrite-amazon
+.PHONY: setup setup-worktrees serve add build typecheck test test-js test-csp dedup compact compact-fast extract-inbox import process-issues process-local fill-titles add-user remove-user list-users web-extract web-import pull-links push-links deploy-links tags create-build-hook normalize-tags autotag rewrite-amazon
 
 COUNT ?= 1
 
@@ -38,6 +38,12 @@ push-links:
 	else \
 		git commit -m "${MSG}" && echo "Committed to links branch: ${MSG}"; \
 	fi
+
+deploy-links:
+	@cd .links && git pull --rebase origin links && git push origin links
+	@SITE_ID=$$(netlify api listSites --data '{"filter":"all"}' | jq -r '.[] | select(.ssl_url == "https://trove.saul.pw") | .id') && \
+	test -n "$$SITE_ID" && \
+	netlify api createSiteBuild --data "{\"site_id\": \"$$SITE_ID\"}" | jq -r '"Netlify build started: deploy " + .deploy_id'
 
 tags: pull-links
 	mkdir -p ${BUILDDIR}

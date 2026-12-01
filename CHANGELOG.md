@@ -1,5 +1,12 @@
 # CHANGELOG
 
+## 2026-11-30
+
+- `make deploy-links` pushes the `links` branch and starts a Netlify build, so manual link edits reach the live site.
+- Set thumbnails for the xmas/seattle links.
+
+---
+
 ## 2026-10-10
 
 - Tag filters in the URL path are percent-decoded, so `/ea/%5Ekasey` matches links tagged `^kasey`.
