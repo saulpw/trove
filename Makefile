@@ -1,6 +1,6 @@
 BUILDDIR := _build
 
-.PHONY: setup setup-worktrees serve add build typecheck test test-js test-csp dedup compact compact-fast extract-inbox import process-issues process-local fill-titles add-user remove-user list-users web-extract web-import pull-links push-links tags create-build-hook normalize-tags autotag rewrite-amazon
+.PHONY: setup setup-worktrees serve add build typecheck test test-js test-csp dedup compact compact-fast extract-inbox import process-issues process-local fill-titles add-user remove-user list-users web-extract web-import pull-links push-links tags create-build-hook normalize-tags autotag rewrite-amazon probe-fixture
 
 COUNT ?= 1
 
@@ -52,6 +52,14 @@ build: pull-links tags
 	cp src/help.html src/submit.html src/privacy.html src/style.css ${BUILDDIR}/
 	sed 's/BUILD_TIMESTAMP/$(shell date +%s)/' src/index.html > ${BUILDDIR}/index.html
 	python3 scripts/dedup_trove.py .links/trove-log.jsonl ${BUILDDIR}/trove.jsonl
+	mkdir -p ${BUILDDIR}/net
+	npx esbuild src/net/probe.ts --bundle --outfile=${BUILDDIR}/net/probe.js
+	cp src/net/probe.html ${BUILDDIR}/net/
+
+# Write the dtrove Drive probe fixture: make probe-fixture PROBE_FIXTURE=~/git/trove/.meta/tmp/dtrove-probe-fixture
+PROBE_FIXTURE ?= ${BUILDDIR}/probe-fixture
+probe-fixture:
+	python3 scripts/gen_probe_fixture.py ${PROBE_FIXTURE}
 
 # Type check TypeScript (no output)
 typecheck:
