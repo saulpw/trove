@@ -97,9 +97,6 @@ GitHub Actions (cron)
 
 ## Configuration
 
-### Frontend (Google OAuth)
-- **Production:** Netlify snippet injection sets `window.GOOGLE_CLIENT_ID`
-
 ### Netlify Function
 - `GITHUB_TOKEN`: Personal access token with `repo` scope
 - `GITHUB_REPO`: Repository in `owner/repo` format
