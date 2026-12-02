@@ -17,7 +17,8 @@ import {
   BASE, FOLLOWS_PATH, VOCAB_PATH, appPath, expandFor, myVotes, nextVote, progress, ratingsOf, ratingsToVotes, saveFields,
   sourceLabel, sourceLine, tagNames, tagsInUse, voteTags, type NetLink,
 } from './model';
-import { NAME_MAX, OwnTrove, ROTATION_CHECK_MS } from './own';
+import { NAME_MAX, OwnTrove, ROTATION_CHECK_MS, type OwnOptions } from './own';
+import { idbQueue, queueDb } from './queue';
 import { CHANNEL, forgetAccount, IMPORTED_KEY, rememberedUser, rememberTags, storage } from './session';
 import { SELF, SyncEngine, type SyncStatus } from './sync';
 
@@ -42,6 +43,7 @@ let showingHidden = false;
 let ownError = '';
 let aliasUi: ReturnType<typeof initAliasPanel>;
 let channel: BroadcastChannel | null = null;
+let ownOpts: OwnOptions = {};
 
 const filters = (): string[] => tagFiltersFromPath(appPath(location.pathname));
 const onFollowsPage = (): boolean => appPath(location.pathname) === `/${FOLLOWS_PATH}`;
@@ -210,7 +212,9 @@ function renderBanner(): void {
   }
   if (own?.stalled) {
     const n = own.pending();
-    msgs.push(`Google Drive sign-in needed: ${n ? `${n} unsaved change${n === 1 ? ' waits' : 's wait'} in this tab` : 'saving is paused'} until you reconnect.`);
+    msgs.push(`Google Drive sign-in needed: ${n
+      ? `${n} unsaved change${n === 1 ? ' is' : 's are'} kept on this device and will upload after you reconnect.`
+      : 'saving is paused until you reconnect.'}`);
   }
   if (ownError) msgs.push(ownError);
   $('notice').textContent = msgs.join('  ');
@@ -310,7 +314,7 @@ async function connect(interactive: boolean): Promise<void> {
   };
   let o: OwnTrove;
   try {
-    o = await OwnTrove.open(owner, interactive, { storage: kv, onError: saveFailed });
+    o = await OwnTrove.open(owner, interactive, { ...ownOpts, onError: saveFailed });
   } catch (e) {
     if (interactive) {
       const be = e as BackendError;
@@ -346,21 +350,26 @@ async function reconnect(): Promise<void> {
   refreshOwn();
 }
 
-/** Pending writes go out first; then the account, its cache, and the page state go, so nothing shows to the next account. */
+/** Pending writes go out first, or are discarded only once confirmed; then the account, its cache and queue, and the page state go. */
 async function signOut(): Promise<void> {
   const o = own;
   if (!o) return;
   try {
     await o.flush();
   } catch (e) {
-    say(`Not signed out: unsaved changes could not reach Drive: ${(e as Error).message}`);
-    return;
+    const n = o.pending();
+    const why = `${n} unsaved change${n === 1 ? '' : 's'} could not reach Drive: ${(e as Error).message}`;
+    if (!confirm(`${why}\n\nSign out anyway and discard ${n === 1 ? 'it' : 'them'}?`)) {
+      say(`Not signed out: ${why}`);
+      return;
+    }
   }
   engine.stop();
   backend.signOut?.();
   forgetAccount(kv);
   channel?.postMessage(SIGNED_OUT);
   await deleteStore(fake ? FAKE_DB : undefined).catch(e => console.error('cache delete:', e));
+  await deleteStore(queueDb(fake)).catch(e => console.error('queue delete:', e));
   location.href = href('');
 }
 
@@ -412,6 +421,7 @@ function takeFollowFragment(): void {
 function resetDemo(): void {
   try { kv?.setItem(DEMO_STORAGE_KEY, 'null'); kv?.setItem(IMPORTED_KEY, ''); kv?.setItem(FOLLOWS_KEY, '[]'); kv?.setItem(NAMES_KEY, '{}'); } catch { /* ignore */ }
   indexedDB.deleteDatabase(FAKE_DB);
+  indexedDB.deleteDatabase(queueDb(true));
   location.href = href('');
 }
 
@@ -453,10 +463,8 @@ function wire(): void {
     navigateTo(a.dataset.nav!);
   });
   window.addEventListener('popstate', () => { showingHidden = false; render(); });
-  document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState !== 'hidden') refreshOwn();
-    else if (!own?.stalled) own?.flush().catch(e => console.error('flush:', e));
-  });
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState !== 'hidden') refreshOwn(); });
+  window.addEventListener('pagehide', () => own?.beacon());
   setInterval(refreshOwn, ROTATION_CHECK_MS);
   $('search-input').addEventListener('input', render);
   for (const id of ['sort-select', 'time-filter-select']) $(id).addEventListener('change', render);
@@ -484,6 +492,11 @@ async function main(): Promise<void> {
   backend = await createBackend(location.search, google, kv);
   if (backend.owner) backend.warm?.();
   const store = await idbStore(fake ? FAKE_DB : undefined).catch(() => memoryStore());
+  ownOpts = {
+    storage: kv,
+    queue: await idbQueue(queueDb(fake)).catch(() => undefined),
+    idleMs: fake ? Number(new URLSearchParams(location.search).get('idle')) || undefined : undefined,
+  };
   void requestPersist();
   engine = new SyncEngine({ backend, cache: new Cache(store) });
   initArchive({ engine, own: () => own, render });

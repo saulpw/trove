@@ -360,6 +360,20 @@ export class DriveOwner implements Owner {
     return this.create(await this.pub(), `snapshot-${stamp(this.d.now())}.jsonl.gz`, bytes);
   }
 
+  /** No retry, renewal, or checksum read-back: the page is going away. */
+  keepalive(space: 'published' | 'private', name: string, bytes: Bytes): Promise<FileMeta> | null {
+    const token = this.tokens.cached?.();
+    const parent = space === 'published' ? this.published : this.d.deps.privateFolder ? '' : APPDATA;
+    if (!token || !parent) return null;
+    const { body, type } = multipart(parent, name, bytes);
+    return this.d.fetch(`${UPLOAD}?uploadType=multipart&fields=${FILE_FIELDS}`, {
+      method: 'POST', keepalive: true, body, headers: { Authorization: `Bearer ${token}`, 'Content-Type': type },
+    }).then(async res => {
+      if (!res.ok) throw new BackendError('http', `${name}: Drive HTTP ${res.status}`, { status: res.status });
+      return toMeta(await res.json() as DriveFile);
+    });
+  }
+
   async trash(id: string): Promise<void> {
     await this.api(`/${encodeURIComponent(id)}?fields=id`, 'trash', 'PATCH', { trashed: true });
   }

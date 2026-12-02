@@ -51,7 +51,7 @@ export function memoryStore(): Store {
 const DB_NAME = 'trove-net';
 const DB_VERSION = 1;
 
-function done<T>(tx: IDBTransaction, req?: IDBRequest<T>): Promise<T> {
+export function done<T>(tx: IDBTransaction, req?: IDBRequest<T>): Promise<T> {
   return new Promise((resolve, reject) => {
     tx.oncomplete = () => resolve(req?.result as T);
     tx.onabort = tx.onerror = () => reject(tx.error ?? new Error('IndexedDB transaction failed'));

@@ -45,6 +45,8 @@ export interface Owner {
   readPrivate(id: string): Promise<Bytes>;
   /** No `prev`: create, refused as `changed` if `name` exists.  With `prev`: rewrite unless Drive holds other bytes. */
   writePrivate(name: string, bytes: Bytes, prev?: Held): Promise<FileMeta>;
+  /** From a closing page: an ops file by fetch keepalive, started before returning; null when it can't start (no fresh token). */
+  keepalive?(space: 'published' | 'private', name: string, bytes: Bytes): Promise<FileMeta> | null;
 }
 
 export interface Backend extends Reader {

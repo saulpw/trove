@@ -6,7 +6,8 @@ then drives Chromium through:
 signed-out follow, cold-start progress, connect, vote (root and tag page),
 save, the share panel and encryption rotation, the Google block notice, the
 bookmarklet popup add (with follows' tags in autocomplete, and a lapsed
-token reconnected), unfollow, a
+token reconnected), unfollow, unsent changes surviving a reload (restored
+from the queue, or sent by keepalive as the page closes), a
 vocabulary follow, "treat as..." aliases, alias suggestions, source
 nicknames, a lapsed token stalling saves until Reconnect, sign-out (seen by every open tab), and the community archive (back up now, a vanished source kept
 in the archive view).  Also checks the built TAGS.md vocabulary file.
@@ -342,19 +343,50 @@ def check(run):
         pg.click("#alias-close")
         pg.set_viewport_size(DESKTOP)
 
+    print("unsent changes survive a reload: kept on the device, written after reopening")
+    votes = "o.records().filter(r => r.type === 'vote').length"
+    no_keepalive = "() => { window.troveNet.backend.owner.keepaliveOff = true; }"
+
+    def reopen(url):
+        pg.goto(url)
+        expect(run.card(nethack)).to_be_visible(timeout=10000)
+        pg.wait_for_function("() => window.troveNet.own()")
+
+    reopen(run.base + "/net/?backend=fake")
+    before = run.own(votes)
+    pg.evaluate(no_keepalive)
+    run.card(nethack).locator('[data-act="up"]').click()
+    assert run.own("o.pending()") == 1
+    pg.wait_for_timeout(300)
+    reopen(run.base + "/net/?backend=fake")
+    assert run.own("o.pending()") == 1, "restored, waiting out the idle time"
+    assert run.own(votes) == before + 1
+    pg.evaluate(no_keepalive)
+    reopen(run.base + "/net/?backend=fake&idle=500")
+    pg.wait_for_function("() => window.troveNet.own().pending() === 0", timeout=10000)
+    assert pg.evaluate("() => window.troveNet.backend.calls.some(c => c.op === 'write')"), "written by this page"
+    reopen(run.base + "/net/?backend=fake")
+    assert run.own("o.pending()") == 0 and run.own(votes) == before + 1, "in Drive"
+
+    print("a closing tab uploads by keepalive what it encoded ahead")
+    run.card(nethack).locator('[data-act="up"]').click()
+    pg.wait_for_timeout(300)
+    reopen(run.base + "/net/?backend=fake")
+    assert run.own("o.pending()") == 0 and run.own(votes) == before + 2
+
     print("the token lapses: saving stalls visibly, then Reconnect sends what waited")
-    pg.click('h1 a[data-nav=""]')
+    reopen(run.base + "/net/?backend=fake&idle=500")
     expect(run.card(archive)).to_be_visible(timeout=10000)
     pg.evaluate("() => window.troveNet.backend.owner.expire()")
     writes = "() => window.troveNet.backend.calls.filter(c => c.op === 'write').length"
     run.card(archive).locator('[data-act="up"]').click()
     expect(pg.locator("#reconnect-btn")).to_be_visible(timeout=10000)
-    expect(pg.locator("#notice")).to_contain_text("sign-in needed: 1 unsaved change waits")
+    expect(pg.locator("#notice")).to_contain_text("sign-in needed: 1 unsaved change is kept on this device and will upload after you reconnect")
     sent = pg.evaluate(writes)
     run.card(archive).locator('[data-act="up"]').click()
     pg.wait_for_timeout(3000)
     assert pg.evaluate(writes) == sent, "no blind retry while stalled"
-    expect(pg.locator("#notice")).to_contain_text("2 unsaved changes")
+    expect(pg.locator("#notice")).to_contain_text("2 unsaved changes are kept on this device")
     run.shot("17-reconnect")
     pg.click("#reconnect-btn")
     expect(pg.locator("#reconnect-btn")).to_be_hidden(timeout=10000)

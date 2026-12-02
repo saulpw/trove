@@ -2,7 +2,8 @@ import { initAutocomplete } from '../autocomplete';
 import { createBackend, isFake } from './backend/index';
 import type { Backend } from './backend/types';
 import { addParams } from './model';
-import { OwnTrove } from './own';
+import { OwnTrove, type OwnOptions } from './own';
+import { idbQueue, queueDb } from './queue';
 import { CHANNEL, rememberedTags, rememberedUser, storage } from './session';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string): T => document.getElementById(id) as T;
@@ -11,6 +12,7 @@ const field = (id: string): HTMLInputElement => $<HTMLInputElement>(id);
 const kv = storage(location.search);
 let backend: Backend;
 let own: OwnTrove | null = null;
+let ownOpts: OwnOptions = { storage: kv };
 
 function status(msg: string, cls = ''): void {
   $('add-status').textContent = msg;
@@ -20,7 +22,7 @@ function status(msg: string, cls = ''): void {
 async function connect(interactive: boolean): Promise<void> {
   if (!backend.owner) { status('This backend cannot save links.', 'err'); return; }
   try {
-    own = await OwnTrove.openToAppend(backend.owner, interactive, { storage: kv });
+    own = await OwnTrove.openToAppend(backend.owner, interactive, ownOpts);
     const tags = rememberedTags(kv);
     initAutocomplete(field('add-tags'), $('add-suggest'), () => tags);
     $('add-connect').hidden = true;
@@ -47,7 +49,7 @@ function saved(): void {
 function notSaved(o: OwnTrove, e: unknown): void {
   $('add-reconnect').hidden = !o.stalled;
   if (o.stalled) {
-    status('Not saved yet: Google Drive sign-in needed.', 'err');
+    status('Not in Drive yet: Google Drive sign-in needed.  The link is kept on this device and uploads after you reconnect, here or in the app.', 'err');
     return;
   }
   field('add-submit').disabled = false;
@@ -95,6 +97,7 @@ async function main(): Promise<void> {
   $('add-connect').addEventListener('click', () => { void connect(true); });
   $('add-reconnect').addEventListener('click', () => { void reconnect(); });
   backend = await createBackend(location.search, rememberedUser(kv), kv);
+  ownOpts = { storage: kv, queue: await idbQueue(queueDb(isFake(location.search))).catch(() => undefined) };
   if (backend.owner) backend.warm?.();
   await connect(false);
   (window as unknown as { troveAdd: unknown }).troveAdd = isFake(location.search) ? { backend } : undefined;

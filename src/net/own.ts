@@ -6,13 +6,15 @@ import {
 import { formatFollow, parseFollow, sourceId, type FollowTarget } from './core/share';
 import { toBase64url } from './core/b64';
 import { BackendError, stamp, type Account, type Bytes, type FileMeta, type Owner } from './backend/types';
+import type { OpQueue, QueuedOp, QueueSpace } from './queue';
+import type { Clock } from './sync';
 
 const DEVICE_KEY = 'trove-net-device';
 const ID_RE = /^[A-Za-z0-9_-]{8,64}$/;
 const PUBLISHED = 'published';
 
-export const COMPACT_AT = { files: 50, bytes: 512 * 1024 };
-export const DEBOUNCE_MS = 2000;
+export const COMPACT_AT = { files: 10, bytes: 512 * 1024 };
+export const IDLE_MS = 5 * 60_000;
 export const ROTATION_CHECK_MS = 10 * 60_000;
 export const RETIRE_AFTER_MS = 30 * 60_000;
 
@@ -160,6 +162,8 @@ interface Space<R> {
   append(bytes: Bytes): Promise<FileMeta>;
   snapshot(bytes: Bytes): Promise<FileMeta>;
   trash(id: string): Promise<void>;
+  /** from a closing page; null when it can't start */
+  keepalive(bytes: Bytes): Promise<FileMeta> | null;
   encode(recs: R[]): Promise<Bytes>;
   decode(bytes: Bytes): Promise<R[]>;
   compact(recs: Iterable<R>): R[];
@@ -167,18 +171,61 @@ interface Space<R> {
 
 const isGone = (e: unknown): boolean => e instanceof BackendError && e.code === 'notfound';
 
+/** Where a log reports ops queued and ops known to be in Drive, for the durable queue. */
+interface Journal {
+  put(space: QueueSpace, recs: readonly Stamped[]): void;
+  drop(ids: readonly string[]): void;
+}
+
+const same = <T>(a: readonly T[], b: readonly T[]): boolean => a.length === b.length && a.every((x, i) => x === b[i]);
+
 /** Records merged by op ID from every file in a space, plus this device's unwritten ones. */
 class OpLog<R extends Stamped> {
   readonly recs = new Map<string, R>();
   readonly unreadable = new Set<string>();
   pending: R[] = [];
   private files = new Map<string, R[]>();
+  private inDrive = new Set<string>();
+  private ready: { of: R[]; bytes: Bytes } | null = null;
 
-  constructor(private space: Space<R>, private limits: { files: number; bytes: number }) {}
+  constructor(private space: Space<R>, private limits: { files: number; bytes: number }, private name: QueueSpace, private journal: Journal) {}
 
   add(r: R): void {
     this.recs.set(r.id, r);
     this.pending.push(r);
+    this.journal.put(this.name, [r]);
+  }
+
+  queue(recs: R[]): void {
+    this.pending.push(...recs);
+    this.journal.put(this.name, recs);
+  }
+
+  /** Ops a closed tab left queued, less what Drive already holds.  -> IDs already in Drive */
+  restore(recs: R[]): string[] {
+    const sent: string[] = [];
+    for (const r of recs) {
+      if (this.inDrive.has(r.id)) sent.push(r.id);
+      else {
+        this.recs.set(r.id, r);
+        this.pending.push(r);
+      }
+    }
+    return sent;
+  }
+
+  /** Another tab sent these. */
+  forget(sent: (id: string) => boolean): void {
+    this.pending = this.pending.filter(r => !sent(r.id));
+  }
+
+  private landed(fileId: string, recs: R[]): void {
+    this.files.set(fileId, recs);
+    for (const r of recs) this.inDrive.add(r.id);
+    const sent = this.pending.filter(r => this.inDrive.has(r.id)).map(r => r.id);
+    if (!sent.length) return;
+    this.pending = this.pending.filter(r => !this.inDrive.has(r.id));
+    this.journal.drop(sent);
   }
 
   /** A listed file that 404s was compacted away after listing; the relist shows its snapshot. */
@@ -190,8 +237,8 @@ class OpLog<R extends Stamped> {
         if (this.files.has(f.id) || this.unreadable.has(f.id)) continue;
         try {
           const recs = await this.space.decode(await this.space.read(f));
-          this.files.set(f.id, recs);
           for (const r of recs) this.recs.set(r.id, r);
+          this.landed(f.id, recs);
         } catch (e) {
           if (isGone(e)) gone = true;
           else if (e instanceof CodecError) this.unreadable.add(f.id);
@@ -207,18 +254,29 @@ class OpLog<R extends Stamped> {
   discard(id: string): void {
     this.recs.delete(id);
     this.pending = this.pending.filter(r => r.id !== id);
+    this.journal.drop([id]);
   }
 
   async flush(): Promise<void> {
     if (!this.pending.length) return;
-    const batch = this.pending.splice(0);
+    const batch = this.pending.slice();
+    this.landed((await this.space.append(await this.space.encode(batch))).id, batch);
+  }
+
+  /** Encode the queue ahead of time: a closing page can only start a request synchronously. */
+  async prepare(): Promise<void> {
+    const of = this.pending.slice();
+    const bytes = of.length ? await this.space.encode(of) : null;
+    if (same(of, this.pending)) this.ready = bytes && { of, bytes };
+  }
+
+  /** Best effort from a closing page; what it misses stays queued for the next open. */
+  beacon(): void {
+    const r = this.ready;
+    if (!r || !same(r.of, this.pending)) return;
     try {
-      const f = await this.space.append(await this.space.encode(batch));
-      this.files.set(f.id, batch);
-    } catch (e) {
-      this.pending.unshift(...batch);
-      throw e;
-    }
+      this.space.keepalive(r.bytes)?.then(f => this.landed(f.id, r.of), () => {});
+    } catch { /* keepalive refused outright */ }
   }
 
   /** Snapshot first, then trash what it covers: a crash between leaves duplicates, never gaps. */
@@ -231,7 +289,7 @@ class OpLog<R extends Stamped> {
     const covered = listed.filter(f => this.files.has(f.id));
     const recs = this.space.compact(this.recs.values());
     const snap = await this.space.snapshot(await this.space.encode(recs));
-    this.files.set(snap.id, recs);
+    this.landed(snap.id, recs);
     for (const f of covered) {
       await this.space.trash(f.id).catch(e => { if (!isGone(e)) throw e; });
       this.files.delete(f.id);
@@ -243,13 +301,33 @@ class OpLog<R extends Stamped> {
 export interface OwnOptions {
   storage?: KV | null;
   now?: () => number;
-  debounceMs?: number;
+  /** the idle write's timer; also `now` unless that is given */
+  clock?: Clock;
+  /** quiet time after the last change before a background write */
+  idleMs?: number;
   compactAt?: { files: number; bytes: number };
+  /** where unsent ops outlive the tab; without one they are only in memory */
+  queue?: OpQueue;
+  /** one flush at a time across tabs; `navigator.locks` where there is one */
+  lock?: Lock;
   /** own records or follows changed */
   onChange?: () => void;
-  /** a debounced write failed; its ops stay queued for the next flush */
+  /** a background write failed; its ops stay queued for the next flush */
   onError?: (e: unknown) => void;
 }
+
+export type Lock = <T>(name: string, fn: () => Promise<T>) => Promise<T>;
+
+const browserLock: Lock = <T>(name: string, fn: () => Promise<T>): Promise<T> => {
+  const locks = globalThis.navigator?.locks;
+  return locks ? locks.request(name, fn) as Promise<T> : fn();
+};
+
+const systemTimers: Clock = {
+  now: () => Date.now(),
+  setTimeout: (fn, ms) => setTimeout(fn, ms),
+  clearTimeout: h => clearTimeout(h as ReturnType<typeof setTimeout>),
+};
 
 type Fields<R extends Rec> = Omit<R, 'type' | 'id' | 'ts'>;
 
@@ -260,7 +338,13 @@ export class OwnTrove {
   private priv: OpLog<PrivRec>;
   private key = '';
   private cryptoKey: CryptoKey | undefined;
-  private timer: ReturnType<typeof setTimeout> | null = null;
+  private timer: unknown = null;
+  private readonly clock: Clock;
+  private readonly who: string;
+  private persisting: Promise<void> = Promise.resolve();
+  /** op IDs the queue is known to hold */
+  private stored = new Set<string>();
+  private preparing = false;
   private chain: Promise<unknown> = Promise.resolve();
   private checkedAt = 0;
   private readonly home: string;
@@ -274,6 +358,7 @@ export class OwnTrove {
   static async open(owner: Owner, interactive: boolean, opts: OwnOptions = {}): Promise<OwnTrove> {
     const t = new OwnTrove(owner, await owner.connect(interactive), opts);
     await t.refresh();
+    await t.restore();
     return t;
   }
 
@@ -281,25 +366,79 @@ export class OwnTrove {
   static async openToAppend(owner: Owner, interactive: boolean, opts: OwnOptions = {}): Promise<OwnTrove> {
     const t = new OwnTrove(owner, await owner.connect(interactive), opts);
     await t.serial(() => t.checkRotation());
+    await t.restore();
     return t;
   }
 
   private constructor(private owner: Owner, public account: Account, private opts: OwnOptions) {
-    this.now = opts.now ?? Date.now;
+    this.clock = opts.clock ?? systemTimers;
+    this.now = opts.now ?? this.clock.now;
     this.limits = opts.compactAt ?? COMPACT_AT;
     this.device = deviceId(opts.storage === undefined ? browserStorage() : opts.storage);
+    this.who = `${account.email} ${this.device}`;
     this.home = account.folderId;
     this.pub = this.publishedLog();
     this.priv = new OpLog<PrivRec>({
       list: () => owner.listPrivate(),
       read: f => owner.readPrivate(f.id),
-      append: b => owner.writePrivate(`ops-${this.device}-${stamp(this.now())}.jsonl.gz`, b),
+      append: b => owner.writePrivate(this.opsName(), b),
       snapshot: b => owner.writePrivate(`snapshot-${this.device}-${stamp(this.now())}.jsonl.gz`, b),
       trash: id => owner.trash(id),
+      keepalive: b => owner.keepalive?.('private', this.opsName(), b) ?? null,
       encode: encodePrivate,
       decode: decodePrivate,
       compact: recs => [...latestBy(recs, privKey).values()],
-    }, this.limits);
+    }, this.limits, 'priv', this.journal);
+  }
+
+  private opsName(): string { return `ops-${this.device}-${stamp(this.now())}.jsonl.gz`; }
+
+  private readonly journal: Journal = {
+    put: (space, recs) => this.persist(async q => {
+      await q.put(recs.map(rec => ({ id: rec.id, who: this.who, space, rec }) as QueuedOp));
+      for (const r of recs) this.stored.add(r.id);
+    }),
+    drop: ids => this.persist(async q => {
+      await q.delete(ids);
+      for (const id of ids) this.stored.delete(id);
+    }),
+  };
+
+  /** In order, so a drop never runs ahead of the put it undoes. */
+  private persist(fn: (q: OpQueue) => Promise<void>): void {
+    const q = this.opts.queue;
+    if (!q) return;
+    this.persisting = this.persisting.then(() => fn(q)).catch(e => console.error('op queue:', e));
+  }
+
+  /** What a closed tab left unsent goes out on the idle rule, timed from its last change. */
+  private async restore(): Promise<void> {
+    const q = this.opts.queue;
+    if (!q) return;
+    let rows: QueuedOp[];
+    try {
+      rows = await q.list(this.who);
+    } catch (e) {
+      console.error('op queue:', e);
+      return;
+    }
+    const now = this.now();
+    const pub: Rec[] = [];
+    const priv: PrivRec[] = [];
+    const bad: string[] = [];
+    for (const row of rows.sort((a, b) => a.rec.ts - b.rec.ts)) {
+      this.stored.add(row.id);
+      const c = row.space === 'pub' ? checkRecord(row.rec, now) : null;
+      const p = row.space === 'priv' ? checkPrivate(row.rec) : null;
+      if (c?.ok) pub.push(c.rec);
+      else if (p) priv.push(p);
+      else bad.push(row.id);
+    }
+    this.journal.drop([...bad, ...this.pub.restore(pub), ...this.priv.restore(priv)]);
+    if (!this.pending()) return;
+    this.notify();
+    this.prepare();
+    this.schedule(rows.reduce((t, r) => Math.max(t, r.rec.ts), 0) + this.idleMs - now);
   }
 
   private publishedLog(): OpLog<Rec> {
@@ -309,10 +448,11 @@ export class OwnTrove {
       append: b => this.owner.appendOps(this.device, b),
       snapshot: b => this.owner.writeSnapshot(b),
       trash: id => this.owner.trash(id),
+      keepalive: b => this.owner.keepalive?.('published', this.opsName(), b) ?? null,
       encode: recs => encodeOps(recs, this.cryptoKey),
       decode: async b => (await decodeOps(b, this.cryptoKey, this.now())).records,
       compact: compactRecords,
-    }, this.limits);
+    }, this.limits, 'pub', this.journal);
   }
 
   private serial<T>(fn: () => Promise<T>): Promise<T> {
@@ -376,7 +516,8 @@ export class OwnTrove {
     const skip = new Set([...this.pub.recs.keys(), ...unwritten.map(r => r.id)]);
     const lacking = compactRecords([...this.pub.recs.values(), ...carried]).filter(r => !skip.has(r.id));
     for (const r of carried) this.pub.recs.set(r.id, r);
-    this.pub.pending = [...unwritten, ...lacking, ...this.pub.pending];
+    this.pub.pending = [...unwritten, ...this.pub.pending];
+    this.pub.queue(lacking);
   }
 
   private async useKey(key: string): Promise<void> {
@@ -431,13 +572,43 @@ export class OwnTrove {
     });
   }
 
+  private get idleMs(): number { return this.opts.idleMs ?? IDLE_MS; }
+
   private changed(): void {
     this.notify();
-    if (this.timer || this.stall) return;
-    this.timer = setTimeout(() => {
+    this.prepare();
+    this.schedule(this.idleMs);
+  }
+
+  /** Every change restarts the wait, so a burst of edits goes out as one file. */
+  private schedule(ms: number): void {
+    this.unschedule();
+    if (this.stall) return;
+    this.timer = this.clock.setTimeout(() => {
       this.timer = null;
       this.flush().catch(e => this.opts.onError?.(e));
-    }, this.opts.debounceMs ?? DEBOUNCE_MS);
+    }, Math.max(0, ms));
+  }
+
+  private unschedule(): void {
+    if (this.timer !== null) this.clock.clearTimeout(this.timer);
+    this.timer = null;
+  }
+
+  private prepare(): void {
+    if (this.preparing) return;
+    this.preparing = true;
+    queueMicrotask(() => {
+      this.preparing = false;
+      Promise.all([this.pub.prepare(), this.priv.prepare()]).catch(e => console.error('prepare:', e));
+    });
+  }
+
+  /** The page is closing: start uploads of what was encoded ahead, without waiting on them. */
+  beacon(): void {
+    if (this.stall) return;
+    this.priv.beacon();
+    this.pub.beacon();
   }
 
   private write<R extends Rec>(type: R['type'], fields: object): R {
@@ -486,16 +657,35 @@ export class OwnTrove {
     this.writePrivate({ type: 'name', src: source, name: n });
   }
 
-  /** Write queued ops now, then compact either space past its limits. */
+  /** Write queued ops now, then compact either space past its limits; the queue holds whatever fails. */
   flush(): Promise<void> {
-    if (this.timer) { clearTimeout(this.timer); this.timer = null; }
-    return this.watch(this.serial(async () => {
+    this.unschedule();
+    const lock = this.opts.lock ?? browserLock;
+    return this.watch(this.serial(() => lock(`trove-net-flush ${this.who}`, async () => {
       if (this.now() - this.checkedAt > ROTATION_CHECK_MS && await this.checkRotation()) this.notify();
+      await this.persisting;
+      await this.dropSentElsewhere();
       await this.priv.flush();
       await this.pub.flush();
       await this.priv.compact();
       await this.pub.compact();
-    }), true);
+      await this.persisting;
+    })), true);
+  }
+
+  /** An op the queue held and no longer does went out from another tab. */
+  private async dropSentElsewhere(): Promise<void> {
+    const q = this.opts.queue;
+    if (!q || !this.pending()) return;
+    let queued: Set<string>;
+    try {
+      queued = new Set((await q.list(this.who)).map(r => r.id));
+    } catch {
+      return;
+    }
+    const sent = (id: string) => this.stored.has(id) && !queued.has(id);
+    this.pub.forget(sent);
+    this.priv.forget(sent);
   }
 
   compact(force = true): Promise<boolean> {

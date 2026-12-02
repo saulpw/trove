@@ -2,6 +2,10 @@
 
 ## 2026-12-01
 
+- The networked app writes your changes to Drive less often and loses none of them.  Links, votes, saves, tags, follows, settings and nicknames go out together about 5 minutes after the last change (each change restarts the wait, hidden tab or not), and a closing tab makes a last try by fetch keepalive.  Every change is kept in IndexedDB as it is made and removed only once Drive holds it, so whatever a closed tab or a dropped connection left unsent comes back on the next open and uploads on the same 5-minute rule (at once if it is older).  Tabs take a Web Lock around each write and skip what another tab already sent.  The add window still saves its link at once, and a link it can't save (sign-in lapsed) now waits on the device too.  The sign-in-needed notice says the changes are kept on this device and upload after Reconnect.  Sign out still saves first; if that fails it asks before discarding the unsent changes, then clears them with the cache.  Compaction now starts past 10 op files (was 50).
+
+---
+
 - When the Google sign-in lapses while the networked app is open, saving now pauses and says so ("Google Drive sign-in needed", with the number of changes waiting) instead of claiming it will retry, and a "Reconnect Google Drive" button opens Google's window for the same account, then saves what waited.  The add window has the same button.  While paused, the app makes no background Drive requests.
 
 - Leaving one of Google's two Drive boxes unticked now says which box (and what trove keeps with it) instead of "access was not granted", and the next Connect Drive click opens Google's window for the same account.

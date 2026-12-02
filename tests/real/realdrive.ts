@@ -68,7 +68,7 @@ const rd = {
   },
 
   async open(): Promise<OwnTrove> {
-    rd.own = await OwnTrove.open(rd.backend!.owner!, true, { now, debounceMs: 3_600_000 });
+    rd.own = await OwnTrove.open(rd.backend!.owner!, true, { now, idleMs: 3_600_000 });
     return rd.own;
   },
 

@@ -21,7 +21,7 @@ export function account() {
 }
 
 export function device(acct: ReturnType<typeof account>, opts: OwnOptions = {}, kv = memKV()): Promise<OwnTrove> {
-  return OwnTrove.open(acct.owner.device(), true, { storage: kv, now: acct.now, debounceMs: 60_000, ...opts });
+  return OwnTrove.open(acct.owner.device(), true, { storage: kv, now: acct.now, idleMs: 60_000, ...opts });
 }
 
 /** What a follower folds: every listed file, decoded with the link's key, merged by op ID. */

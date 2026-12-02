@@ -7,7 +7,7 @@ import {
   type Account, type Backend, type Bytes, type FileMeta, type Held, type Owner,
 } from './types';
 
-export type FakeOp = 'list' | 'read' | 'connect' | 'write' | 'private' | 'readown';
+export type FakeOp = 'list' | 'read' | 'connect' | 'write' | 'private' | 'readown' | 'keepalive';
 
 interface Failure { op: FakeOp; match?: string; error: BackendError; times: number }
 
@@ -61,10 +61,13 @@ export class FakeBackend implements Backend {
   }
 
   async addFile(folder: string, name: string, bytes: Bytes, modified = this.now()): Promise<FileMeta> {
-    const meta: FileMeta = {
-      id: `fake${String(++this.n).padStart(8, '0')}`, name, kind: fileKind(name), size: bytes.length,
-      sha256: await sha256Hex(bytes), modified,
-    };
+    return this.addFileNow(folder, name, bytes, modified, await sha256Hex(bytes));
+  }
+
+  /** Synchronous, as a closing page's keepalive upload must be. */
+  addFileNow(folder: string, name: string, bytes: Bytes, modified = this.now(), sha256?: string): FileMeta {
+    const meta: FileMeta = { id: `fake${String(++this.n).padStart(8, '0')}`, name, kind: fileKind(name), size: bytes.length, modified };
+    if (sha256) meta.sha256 = sha256;
     this.folder(folder).set(meta.id, { meta, bytes: copy(bytes) });
     this.onWrite?.();
     return { ...meta };
@@ -132,6 +135,8 @@ export class FakeOwner implements Owner {
   signedIn = false;
   /** this tab's token lapsed: calls fail as auth until `reconnect` */
   private lapsed = false;
+  /** a browser where keepalive uploads never start, so a closed tab's ops wait in the queue */
+  keepaliveOff = false;
   private priv = new Map<string, { meta: FileMeta; bytes: Bytes }>();
   private ids = { n: 0 };
   /** live published folders, oldest first, as Drive's lookup orders them */
@@ -260,11 +265,21 @@ export class FakeOwner implements Owner {
       const same = [...this.priv.values()].find(e => e.meta.name === name);
       if (same) throw changed(same.meta);
     }
-    const id = cur?.meta.id ?? `fakepriv${String(++this.ids.n).padStart(6, '0')}`;
-    const meta: FileMeta = { id, name, kind: fileKind(name), size: bytes.length, sha256: await sha256Hex(bytes), modified: this.b.now() };
+    return this.putPrivate(name, bytes, cur?.meta.id, await sha256Hex(bytes));
+  }
+
+  private putPrivate(name: string, bytes: Bytes, id = `fakepriv${String(++this.ids.n).padStart(6, '0')}`, sha256?: string): FileMeta {
+    const meta: FileMeta = { id, name, kind: fileKind(name), size: bytes.length, modified: this.b.now() };
+    if (sha256) meta.sha256 = sha256;
     this.priv.set(id, { meta, bytes: copy(bytes) });
     this.b.onWrite?.();
     return { ...meta };
+  }
+
+  keepalive(space: 'published' | 'private', name: string, bytes: Bytes): Promise<FileMeta> | null {
+    if (this.keepaliveOff || !this.signedIn || this.lapsed) return null;
+    this.b.calls.push({ op: 'keepalive', target: name });
+    return Promise.resolve(space === 'published' ? this.b.addFileNow(this.folderId, name, bytes) : this.putPrivate(name, bytes));
   }
 }
 

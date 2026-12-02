@@ -48,6 +48,8 @@ export interface TokenSource {
   renew(): Promise<string>;
   /** Drive answered 401: forget the token so the next call renews it. */
   drop(): void;
+  /** The token in hand, if still fresh; no renewal. */
+  cached?(): string | null;
   readonly user: GoogleUser | null;
 }
 
@@ -198,6 +200,8 @@ export class GisTokens implements TokenSource {
   }
 
   drop(): void { this.tok = null; }
+
+  cached(): string | null { return this.fresh(); }
 
   signOut(): void {
     this.tok = null;

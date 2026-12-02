@@ -29,7 +29,7 @@ async function setup(store = memoryStore(), clock = new TestClock(), b?: FakeBac
 
 async function ownOf(b: FakeBackend, clock: TestClock): Promise<OwnTrove> {
   b.owner.signedIn = true;
-  return OwnTrove.open(b.owner, true, { storage: memKV(), now: clock.now, debounceMs: 60_000 });
+  return OwnTrove.open(b.owner, true, { storage: memKV(), now: clock.now, idleMs: 60_000 });
 }
 
 test('own records fold as author self from memory, and follows come from the own trove', async () => {

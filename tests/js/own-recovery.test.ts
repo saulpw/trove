@@ -154,7 +154,7 @@ test('append mode reads only private state, writes to the pinned folder, and nev
   await laptop.flush();
   const t = await laptop.rotate(true);
   const calls = acct.b.calls.length;
-  const popup = await OwnTrove.openToAppend(acct.owner.device(), true, { storage: memKV(), now: acct.now, debounceMs: 60_000 });
+  const popup = await OwnTrove.openToAppend(acct.owner.device(), true, { storage: memKV(), now: acct.now, idleMs: 60_000 });
   assert.deepEqual(popup.target, t);
   popup.addLink({ url: 'https://b.example/', tags: 'y' });
   await popup.flush();
@@ -182,7 +182,7 @@ test('a stale device notices a rotation before a flush, at most every ten minute
 async function brokenRotation(fail: 'republish' | 'pin' | 'pin-landed' | 'offline') {
   const acct = account();
   const owner = acct.owner.device();
-  const laptop = await OwnTrove.open(owner, true, { storage: memKV(), now: acct.now, debounceMs: 60_000 });
+  const laptop = await OwnTrove.open(owner, true, { storage: memKV(), now: acct.now, idleMs: 60_000 });
   laptop.addLink({ url: 'https://a.example/', tags: 'x' });
   await laptop.flush();
   const phone = await device(acct);

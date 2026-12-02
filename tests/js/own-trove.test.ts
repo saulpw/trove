@@ -50,9 +50,9 @@ test('writes batch into one op file per flush, readable by a follower', async ()
   assert.equal(link.tags, 'games retro');
 });
 
-test('writes flush by themselves after the debounce, in one file', async () => {
+test('writes flush by themselves after the idle wait, in one file', async () => {
   const acct = account();
-  const me = await device(acct, { debounceMs: 20 });
+  const me = await device(acct, { idleMs: 20 });
   me.addLink({ url: 'https://a.example/', tags: 'x' });
   me.addLink({ url: 'https://b.example/', tags: 'x' });
   me.follow({ kind: 'url', url: 'https://trove.saul.pw/trove.jsonl' });
@@ -66,7 +66,7 @@ test('writes flush by themselves after the debounce, in one file', async () => {
 test('a failed write stays queued, reports through onError, and goes out on the next flush', async () => {
   const acct = account();
   const errors: unknown[] = [];
-  const me = await device(acct, { debounceMs: 5, onError: e => errors.push(e) });
+  const me = await device(acct, { idleMs: 5, onError: e => errors.push(e) });
   acct.b.failNext('write', new BackendError('auth'));
   me.addLink({ url: 'https://a.example/', tags: 'x' });
   await new Promise(r => setTimeout(r, 30));
@@ -79,7 +79,7 @@ test('a failed write stays queued, reports through onError, and goes out on the 
 test('a write refused for sign-in stalls background saves until a flush gets through; other failures do not', async () => {
   const acct = account();
   const errors: unknown[] = [];
-  const me = await device(acct, { debounceMs: 5, onError: e => errors.push(e) });
+  const me = await device(acct, { idleMs: 5, onError: e => errors.push(e) });
   const writes = () => acct.b.calls.filter(c => c.op === 'write').length;
   acct.b.failNext('write', new BackendError('http'));
   me.addLink({ url: 'https://a.example/', tags: 'x' });
