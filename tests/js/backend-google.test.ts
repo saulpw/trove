@@ -7,26 +7,31 @@ const FULL = `openid email ${DRIVE_FILE} ${DRIVE_APPDATA}`;
 
 interface Call { prompt?: string; hint?: string; scope: string }
 
-/** GIS stub: popups pick `login`; silent requests (prompt '') answer for `silentLogin`, or fail when it is ''. */
+/** GIS stub: popups pick `login`; silent requests (prompt '') answer for `silentLogin`, or fail when it is ''.
+ *  `log` orders GIS requests and tokeninfo fetches; `scope` may change between calls. */
 function fakeGis(opts: { login?: string; silentLogin?: string; scope?: string; aud?: string } = {}) {
   const calls: Call[] = [];
-  const { login = 'sam', silentLogin = login, scope = FULL, aud = 'gcid' } = opts;
+  const log: string[] = [];
+  const { login = 'sam', silentLogin = login, aud = 'gcid' } = opts;
+  const granted = { scope: opts.scope ?? FULL };
   (globalThis as Record<string, unknown>).google = { accounts: { oauth2: { initTokenClient: (c: {
     prompt?: string; login_hint?: string; scope: string;
     callback: (r: object) => void; error_callback: (e: object) => void;
   }) => ({
     requestAccessToken() {
       calls.push({ prompt: c.prompt, hint: c.login_hint, scope: c.scope });
+      log.push(c.prompt === '' ? 'silent' : 'popup');
       const who = c.prompt === '' ? silentLogin : login;
       if (!who) return c.error_callback({ type: 'interaction_required' });
-      c.callback({ access_token: `ya29.${who}`, expires_in: 3600, scope });
+      c.callback({ access_token: `ya29.${who}`, expires_in: 3600, scope: granted.scope });
     },
   }) } } };
   const fetchFn = (async (_url: string, init: RequestInit) => {
+    log.push('tokeninfo');
     const who = new URLSearchParams(String(init.body)).get('access_token')!.replace('ya29.', '');
     return Response.json({ sub: `sub-${who}`, aud, email: `${who}@example.com`, email_verified: 'true' });
   }) as typeof fetch;
-  return { calls, fetchFn };
+  return { calls, log, granted, fetchFn };
 }
 
 function client(g: ReturnType<typeof fakeGis>, user: GoogleUser | null = null) {
@@ -64,13 +69,24 @@ test('a fresh token is reused; an expiring one renews silently with the remember
   assert.equal(g.calls.length, 3);
 });
 
-test('without a usable silent token: auth unless interactive, which falls back to the popup', async () => {
+test('without a usable silent token: auth unless interactive; interactive opens the popup with no silent request first', async () => {
   const g = fakeGis({ silentLogin: '' });
   const { tokens } = client(g, { sub: 'sub-sam', email: 'sam@example.com' });
   await assert.rejects(tokens.token(), (e: BackendError) => e.code === 'auth');
+  const before = g.calls.length;
   assert.equal(await tokens.token(true), 'ya29.sam');
-  assert.deepEqual(g.calls.map(c => c.prompt), ['', '', undefined]);
+  assert.deepEqual(g.calls.slice(before).map(c => c.prompt), [undefined]);
   await assert.rejects(client(fakeGis()).tokens.token(), (e: BackendError) => e.code === 'auth', 'never signed in');
+});
+
+test('a click with a remembered account: the popup is the first thing sent, inside the click\'s task, and unhinted', async () => {
+  const g = fakeGis();
+  const { tokens } = client(g, { sub: 'sub-sam', email: 'sam@example.com' });
+  const got = tokens.token(true);
+  await new Promise(r => setImmediate(r));
+  assert.deepEqual(g.log[0], 'popup', 'no silent request or tokeninfo fetch before the popup');
+  assert.equal(await got, 'ya29.sam');
+  assert.deepEqual(g.calls.map(c => [c.prompt, c.hint]), [[undefined, undefined]], 'the account chooser shows');
 });
 
 test('silent renewal answering for another account, a missing Drive scope, or another app is auth', async () => {

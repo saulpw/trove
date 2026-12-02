@@ -65,7 +65,7 @@ async function main(): Promise<void> {
   $('add-form').addEventListener('submit', e => { e.preventDefault(); void submit(); });
   $('add-connect').addEventListener('click', () => { void connect(true); });
   backend = await createBackend(location.search, rememberedUser(kv), kv);
-  $('add-connect').addEventListener('pointerenter', () => backend.warm?.());
+  if (backend.owner) backend.warm?.();
   await connect(false);
 }
 

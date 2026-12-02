@@ -443,7 +443,6 @@ function wire(): void {
   }).join(' ')}`;
   $('connect-btn').addEventListener('click', () => { void connect(true); });
   $('signout-btn').addEventListener('click', () => { void signOut(); });
-  $('connect-btn').addEventListener('pointerenter', () => backend.warm?.());
   $<HTMLAnchorElement>('net-bookmarklet').href = bookmarkletHref();
   $('net-bookmarklet').addEventListener('click', e => { e.preventDefault(); say('Drag "add to trove" to your bookmarks bar, then click it on any page.'); });
   $('demo-reset').hidden = !fake;
@@ -455,6 +454,7 @@ async function main(): Promise<void> {
   wire();
   const google = rememberedUser(kv);
   backend = await createBackend(location.search, google, kv);
+  if (backend.owner) backend.warm?.();
   const store = await idbStore(fake ? FAKE_DB : undefined).catch(() => memoryStore());
   void requestPersist();
   engine = new SyncEngine({ backend, cache: new Cache(store) });

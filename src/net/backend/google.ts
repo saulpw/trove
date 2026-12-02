@@ -28,7 +28,7 @@ export const hasScopes = (scope: string | undefined): boolean => {
 export interface GoogleUser { sub: string; email: string }
 
 export interface TokenSource {
-  /** A Drive token; signs in silently when it can, with a popup only when `interactive`. */
+  /** A Drive token; silently when not `interactive`, else by a popup (call it from a click). */
   token(interactive?: boolean): Promise<string>;
   /** Drive answered 401: forget the token so the next call renews it. */
   drop(): void;
@@ -131,7 +131,7 @@ export class GisTokens implements TokenSource {
 
   signIn(hint = ''): Promise<GoogleUser> {
     this.signingIn ??= (async () => {
-      const { info } = await this.request(undefined, hint || this.user?.email || '');
+      const { info } = await this.request(undefined, hint);
       const user = { sub: info.sub, email: String(info.email_verified) === 'true' ? info.email ?? '' : '' };
       this.user = user;
       this.deps.onUser?.(user);
@@ -150,15 +150,16 @@ export class GisTokens implements TokenSource {
     return this.tok!.accessToken;
   }
 
+  /** Interactive: the popup at once, as a silent request first would spend the click's activation. */
   async token(interactive = false): Promise<string> {
     const t = this.fresh();
     if (t) return t;
-    if (this.user && !this.signingIn) {
-      try { return await this.silent(); } catch (e) { if (!interactive) throw e; }
+    if (interactive) {
+      await this.signIn();
+      return this.fresh() ?? Promise.reject(new BackendError('auth', 'Google Drive access was not granted'));
     }
-    if (!interactive) throw new BackendError('auth', 'Google sign-in needed');
-    await this.signIn();
-    return this.fresh() ?? Promise.reject(new BackendError('auth', 'Google Drive access was not granted'));
+    if (!this.user || this.signingIn) throw new BackendError('auth', 'Google sign-in needed');
+    return this.silent();
   }
 
   drop(): void { this.tok = null; }

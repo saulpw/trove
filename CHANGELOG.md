@@ -2,6 +2,8 @@
 
 ## 2026-12-01
 
+- Connect Drive no longer gets its Google popup blocked for a returning user.  The click went to a silent token request first, which spent the click (and could open a Google window of its own) before the real popup.  A click now opens the popup at once, with no account hint, so Google's account chooser shows.  Google's sign-in script loads with the page, in the app and in the add window, rather than on hover.
+
 - Drive errors in the networked app are read properly.  The reason comes from `errors[0].reason`, else a `details` reason, else the status; an HTML answer is Google's block page.  A rate limit (403 `userRateLimitExceeded`/`rateLimitExceeded`, or 429) is retried after 1, 2, 4 and 8 seconds (plus jitter), as is a 5xx on a read; one that outlasts that waits seconds, not the 30-minute block.  That block now comes only from the block page, a 429 on a key download, or a download with no CORS answer that a metadata call shows is not offline.  A key that refuses the site's address and a spent daily quota get their own messages instead of "auth".
 
 ---
