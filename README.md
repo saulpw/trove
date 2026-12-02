@@ -163,7 +163,7 @@ serves both IDs at `/.netlify/functions/config`, so the bundle carries neither.
      restrictions for the same origins.
 2. In Netlify Dashboard → Site settings → Environment variables, add:
    - `GOOGLE_CLIENT_ID`: the OAuth web client ID
-   - `DRIVE_KEY`: the API key
+   - `GOOGLE_API_KEY`: the API key
 
 Both are public by design (they reach every browser); the referrer and API
 restrictions are what protect the key.
@@ -191,7 +191,7 @@ The site auto-deploys from the main branch. Environment variables:
 - `TROVE_USERS` - Comma-separated `username:password` pairs for auth
 - `GITHUB_TOKEN` - GitHub PAT for creating issues
 - `GITHUB_REPO` - Repository in `owner/repo` format
-- `GOOGLE_CLIENT_ID`, `DRIVE_KEY` - Google OAuth client and Drive API key for the decentralized trove
+- `GOOGLE_CLIENT_ID`, `GOOGLE_API_KEY` - Google OAuth client and Drive API key for the decentralized trove
 
 ## Architecture
 
