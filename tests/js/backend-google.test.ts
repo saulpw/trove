@@ -89,6 +89,17 @@ test('a click with a remembered account: the popup is the first thing sent, insi
   assert.deepEqual(g.calls.map(c => [c.prompt, c.hint]), [[undefined, undefined]], 'the account chooser shows');
 });
 
+test('a box left unticked after granular consent is named, and the next popup is hinted to that account', async () => {
+  for (const [scope, box] of [[`openid email ${DRIVE_FILE}`, /configuration data/], [`openid email ${DRIVE_APPDATA}`, /specific Google Drive files/]] as const) {
+    const g = fakeGis({ scope });
+    const { tokens } = client(g);
+    await assert.rejects(tokens.token(true), (e: BackendError) => e.code === 'auth' && e.extra.reason === 'scope' && box.test(e.message), scope);
+    g.granted.scope = FULL;
+    assert.equal(await tokens.token(true), 'ya29.sam');
+    assert.deepEqual(g.calls.map(c => c.hint), [undefined, 'sam@example.com']);
+  }
+});
+
 test('silent renewal answering for another account, a missing Drive scope, or another app is auth', async () => {
   const user = { sub: 'sub-sam', email: 'sam@example.com' };
   await assert.rejects(client(fakeGis({ silentLogin: 'kim' }), user).tokens.token(), /different account/);

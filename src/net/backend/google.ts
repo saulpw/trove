@@ -20,10 +20,24 @@ export async function fetchAppConfig(fetchFn: typeof fetch = fetch): Promise<App
   return { driveKey: cfg.driveKey ?? '', googleClientId: cfg.googleClientId ?? '' };
 }
 
-export const hasScopes = (scope: string | undefined): boolean => {
+/** Google's consent-screen line for each Drive scope, and what trove keeps with it. */
+const BOXES: [scope: string, box: string, use: string][] = [
+  [DRIVE_FILE, 'See, edit, create, and delete only the specific Google Drive files you use with this app', 'your published trove'],
+  [DRIVE_APPDATA, 'See, create, and delete its own configuration data in your Google Drive', 'your follows and settings'],
+];
+
+const missingBoxes = (scope: string | undefined): typeof BOXES => {
   const got = new Set((scope ?? '').split(/\s+/));
-  return got.has(DRIVE_FILE) && got.has(DRIVE_APPDATA);
+  return BOXES.filter(([s]) => !got.has(s));
 };
+
+export const hasScopes = (scope: string | undefined): boolean => !missingBoxes(scope).length;
+
+function notGranted(missing: typeof BOXES): BackendError {
+  const boxes = missing.map(([, box, use]) => `"${box}" (for ${use})`).join(' and ');
+  return new BackendError('auth', `Google Drive access was not granted: ${missing.length > 1 ? 'the boxes' : 'the box'} ${boxes} ` +
+    `${missing.length > 1 ? 'were' : 'was'} left unticked.  Try again and tick ${missing.length > 1 ? 'them' : 'it'}.`, { reason: 'scope' });
+}
 
 export interface GoogleUser { sub: string; email: string }
 
@@ -64,6 +78,8 @@ function gisError(e: { type?: string }): BackendError {
   return new BackendError('auth', msg, { reason: e.type });
 }
 
+const verifiedEmail = (info: Record<string, string>): string => (String(info.email_verified) === 'true' ? info.email ?? '' : '');
+
 export interface GisDeps {
   clientId: () => Promise<string>;
   fetch?: typeof fetch;
@@ -79,6 +95,8 @@ export class GisTokens implements TokenSource {
   user: GoogleUser | null;
   private tok: { accessToken: string; expiresAt: number } | null = null;
   private signingIn: Promise<GoogleUser> | null = null;
+  /** the account that last left a Drive box unticked: the retry popup goes straight back to it */
+  private scopeHint = '';
   private gis: Promise<void> | null = null;
   private fetch: typeof fetch;
   private now: () => number;
@@ -120,7 +138,12 @@ export class GisTokens implements TokenSource {
     if (!res.ok) throw new BackendError('auth', `Google tokeninfo HTTP ${res.status}`, { status: res.status });
     const info = await res.json() as Record<string, string>;
     if (!info.sub || (info.aud !== id && info.azp !== id)) throw new BackendError('auth', 'Google answered for a different app or account');
-    if (!hasScopes(t.scope)) throw new BackendError('auth', 'Google Drive access was not granted');
+    const missing = missingBoxes(t.scope);
+    if (missing.length) {
+      this.scopeHint = verifiedEmail(info);
+      throw notGranted(missing);
+    }
+    this.scopeHint = '';
     this.tok = { accessToken: t.access_token!, expiresAt: this.now() + (Number(t.expires_in) || 3600) * 1000 };
     return { t, info };
   }
@@ -131,8 +154,8 @@ export class GisTokens implements TokenSource {
 
   signIn(hint = ''): Promise<GoogleUser> {
     this.signingIn ??= (async () => {
-      const { info } = await this.request(undefined, hint);
-      const user = { sub: info.sub, email: String(info.email_verified) === 'true' ? info.email ?? '' : '' };
+      const { info } = await this.request(undefined, hint || this.scopeHint);
+      const user = { sub: info.sub, email: verifiedEmail(info) };
       this.user = user;
       this.deps.onUser?.(user);
       return user;
