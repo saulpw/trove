@@ -56,9 +56,11 @@ export interface Backend extends Reader {
 export type BackendErrorCode =
   | 'sharing_refused' // the account may not share anyone-with-link (Workspace policy)
   | 'blocked'         // Google refuses anonymous downloads from this network; see retryAfterMs
-  | 'throttled'       // our own download budget is spent; see retryAfterMs
+  | 'throttled'       // our download budget is spent, or Drive's rate limit outlasted the backoff; see retryAfterMs
   | 'notfound'
-  | 'auth'            // no usable token, or the API key is refused from this origin
+  | 'auth'            // no usable token, a refused key, or a 403 Drive gives no other reason for
+  | 'setup'           // the site's Google Cloud setup refuses this request (API key referrer restriction)
+  | 'quota'           // the site's daily Drive API quota is spent
   | 'changed'         // a private file differs from the one last held
   | 'checksum'        // bytes differ from Drive's sha256Checksum
   | 'network'         // fetch threw: offline, or a response without CORS

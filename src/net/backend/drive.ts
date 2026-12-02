@@ -29,29 +29,57 @@ const toMeta = (f: DriveFile): FileMeta => {
   return m;
 };
 
-const isHtml = (res: Response): boolean => /html/i.test(res.headers.get('content-type') ?? '');
+export const BLOCK_PAGE = 'blockPage';
+const RETRY_REASONS = new Set(['userRateLimitExceeded', 'rateLimitExceeded']);
+/** Backoff before each retry of a rate limit, or of a GET's 5xx; each gets up to half again as jitter. */
+export const BACKOFF_MS = [1000, 2000, 4000, 8000];
 
-/** Google's "automated queries" page is HTML; an API rate limit names itself in `reason`. */
-async function errorOf(res: Response, what: string, backoffMs: number): Promise<BackendError> {
-  const text = await res.text().catch(() => '');
-  let reason = '';
-  try { reason = JSON.parse(text).error?.errors?.[0]?.reason ?? ''; } catch { /* not JSON */ }
-  const status = res.status;
-  const msg = `${what}: Drive HTTP ${status}${reason ? ` ${reason}` : ''}`;
-  if (status === 404) return new BackendError('notfound', msg, { status, reason });
-  if (status === 429 || (status === 403 && (isHtml(res) || /rate|quota|automated/i.test(reason)))) {
-    const after = Number(res.headers.get('retry-after'));
-    return new BackendError('blocked', msg, { status, reason, retryAfterMs: after > 0 ? after * 1000 : backoffMs });
+/** Why Drive refused: `errors[0].reason`, else a `details[].reason` (API key refusals), else the status; HTML is Google's block page. */
+export function errorReason(text: string, contentType: string): string {
+  if (/html/i.test(contentType)) return BLOCK_PAGE;
+  try {
+    const e = JSON.parse(text).error ?? {};
+    const detail = Array.isArray(e.details) ? e.details.map((x: { reason?: string }) => x?.reason).find(Boolean) : '';
+    return String(e.errors?.[0]?.reason || detail || e.status || '');
+  } catch {
+    return '';
   }
-  if (status === 401 || status === 400 || status === 403) return new BackendError('auth', msg, { status, reason });
-  return new BackendError('http', msg, { status, reason });
 }
 
-async function send(fetchFn: typeof fetch, url: string, init: RequestInit, what: string): Promise<Response> {
-  try {
-    return await fetchFn(url, init);
-  } catch {
-    throw new BackendError('network', `${what}: no response (offline, or refused by CORS)`);
+const retryable = (status: number, reason: string, method: string): boolean =>
+  status === 429 || (status === 403 && RETRY_REASONS.has(reason)) || (status >= 500 && method === 'GET');
+
+function refusal(status: number, reason: string, what: string, blockMs: number): BackendError {
+  const extra = { status, reason };
+  const msg = `${what}: Drive HTTP ${status}${reason ? ` ${reason}` : ''}`;
+  if (status === 404) return new BackendError('notfound', msg, extra);
+  if (reason === BLOCK_PAGE && status < 500) return new BackendError('blocked', msg, { ...extra, retryAfterMs: blockMs });
+  if (reason === 'API_KEY_HTTP_REFERRER_BLOCKED') {
+    return new BackendError('setup', `${what}: this site's Drive API key refuses requests from this address (${reason})`, extra);
+  }
+  if (reason === 'dailyLimitExceeded') return new BackendError('quota', `${what}: this site's daily Drive API quota is spent (${reason})`, extra);
+  if (status === 429 || /RateLimitExceeded$/i.test(reason)) {
+    return new BackendError('throttled', msg, { ...extra, retryAfterMs: 2 * BACKOFF_MS[BACKOFF_MS.length - 1] });
+  }
+  if (status === 401 || status === 400 || status === 403) return new BackendError('auth', msg, extra);
+  return new BackendError('http', msg, extra);
+}
+
+/** An ok response, after backoff retries; a refusal is thrown classified. */
+async function send(d: DriveBackend, url: string, init: RequestInit, what: string): Promise<Response> {
+  for (let attempt = 0; ; attempt++) {
+    let res: Response;
+    try {
+      res = await d.fetch(url, init);
+    } catch {
+      throw new BackendError('network', `${what}: no response (offline, or refused by CORS)`);
+    }
+    if (res.ok) return res;
+    const reason = errorReason(await res.text().catch(() => ''), res.headers.get('content-type') ?? '');
+    if (attempt >= BACKOFF_MS.length || !retryable(res.status, reason, init.method ?? 'GET')) {
+      throw refusal(res.status, reason, what, d.rate.blockBackoffMs);
+    }
+    await d.sleep(BACKOFF_MS[attempt] * (1 + Math.random() / 2));
   }
 }
 
@@ -68,6 +96,7 @@ export interface DriveDeps {
   privateFolder?: string;
   fetch?: typeof fetch;
   now?: () => number;
+  sleep?: (ms: number) => Promise<void>;
 }
 
 /** Google Drive: anyone reads a shared folder by API key; the owner writes with a drive.file token. */
@@ -78,11 +107,13 @@ export class DriveBackend implements Backend {
   private cfg: Promise<AppConfig> | null = null;
   readonly fetch: typeof fetch;
   readonly now: () => number;
+  readonly sleep: (ms: number) => Promise<void>;
 
   constructor(readonly deps: DriveDeps) {
     this.rate = deps.rate ?? RATE;
     this.fetch = deps.fetch ?? ((...a) => fetch(...a));
     this.now = deps.now ?? Date.now;
+    this.sleep = deps.sleep ?? (ms => new Promise(r => setTimeout(r, ms)));
     this.budget = new KeyBudget(this.rate, this.now, deps.budgetStore);
     this.owner = deps.tokens ? new DriveOwner(this, deps.tokens) : null;
   }
@@ -109,8 +140,7 @@ export class DriveBackend implements Backend {
         key,
         ...(page ? { pageToken: page } : {}),
       });
-      const res = await send(this.fetch, `${FILES}?${q}`, { credentials: 'omit' }, 'list folder');
-      if (!res.ok) throw await errorOf(res, 'list folder', this.rate.blockBackoffMs);
+      const res = await send(this, `${FILES}?${q}`, { credentials: 'omit' }, 'list folder');
       return res.json() as Promise<FileList>;
     });
     if (!files.length) await this.folderLive(src.folderId, key);
@@ -120,8 +150,7 @@ export class DriveBackend implements Backend {
   /** Drive lists a trashed or deleted folder as empty, never 404; only the folder's own metadata tells. */
   private async folderLive(id: string, key: string): Promise<void> {
     const q = new URLSearchParams({ fields: 'id,trashed', key });
-    const res = await send(this.fetch, `${FILES}/${encodeURIComponent(id)}?${q}`, { credentials: 'omit' }, 'check folder');
-    if (!res.ok) throw await errorOf(res, 'check folder', this.rate.blockBackoffMs);
+    const res = await send(this, `${FILES}/${encodeURIComponent(id)}?${q}`, { credentials: 'omit' }, 'check folder');
     if ((await res.json() as DriveFile).trashed) throw new BackendError('notfound', 'check folder: the folder is in the trash');
   }
 
@@ -151,15 +180,14 @@ export class DriveBackend implements Backend {
     }
     let res: Response;
     try {
-      res = await this.fetch(`${FILES}/${encodeURIComponent(file.id)}?alt=media&key=${encodeURIComponent(key)}`, { credentials: 'omit' });
-    } catch {
+      res = await send(this, `${FILES}/${encodeURIComponent(file.id)}?alt=media&key=${encodeURIComponent(key)}`, { credentials: 'omit' }, file.name);
+    } catch (e) {
+      const be = e as BackendError;
+      if (be.code === 'blocked' || be.extra.status === 429) throw this.latch(file.name);
       // block-page: it carries no CORS header, so only a metadata call tells it from offline
-      if (await this.answers(file.id, key)) throw this.latch(file.name);
-      throw new BackendError('network', `${file.name}: no response (offline?)`);
-    }
-    if (!res.ok) {
-      const e = await errorOf(res, file.name, this.rate.blockBackoffMs);
-      throw e.code === 'blocked' ? this.latch(file.name) : e;
+      if (be.code === 'network' && await this.answers(file.id, key)) throw this.latch(file.name);
+      if (be.code === 'network') throw new BackendError('network', `${file.name}: no response (offline?)`);
+      throw be;
     }
     this.budget.ok();
     const bytes = await bytesOf(res, file.name);
@@ -203,10 +231,12 @@ export class DriveOwner implements Owner {
   private async call(url: string, init: RequestInit, what: string): Promise<Response> {
     for (let retried = false; ; retried = true) {
       const token = await this.tokens.token(false);
-      const res = await send(this.d.fetch, url, { ...init, headers: { ...init.headers as Record<string, string>, Authorization: `Bearer ${token}` } }, what);
-      if (res.status === 401 && !retried) { this.tokens.drop(); continue; }
-      if (!res.ok) throw await errorOf(res, what, this.d.rate.blockBackoffMs);
-      return res;
+      try {
+        return await send(this.d, url, { ...init, headers: { ...init.headers as Record<string, string>, Authorization: `Bearer ${token}` } }, what);
+      } catch (e) {
+        if ((e as BackendError).extra?.status !== 401 || retried) throw e;
+        this.tokens.drop();
+      }
     }
   }
 
@@ -241,7 +271,7 @@ export class DriveOwner implements Owner {
     return oldest;
   }
 
-  /** Workspace admins can forbid link sharing; that 403 is `sharing_refused`, a rate limit is not. */
+  /** Workspace admins can forbid link sharing; that 403 is `sharing_refused`, a rate limit is `throttled`. */
   private async share(folderId: string): Promise<void> {
     const path = `/${encodeURIComponent(folderId)}/permissions`;
     try {
@@ -254,7 +284,7 @@ export class DriveOwner implements Owner {
       await this.api(`${path}?fields=id`, 'share folder', 'POST', { type: 'anyone', role: 'reader' });
     } catch (e) {
       const be = e as BackendError;
-      if (be.extra?.status === 403 && be.code !== 'blocked') throw new BackendError('sharing_refused', be.message, be.extra);
+      if (be.code === 'auth' && be.extra.status === 403) throw new BackendError('sharing_refused', be.message, be.extra);
       throw e;
     }
   }

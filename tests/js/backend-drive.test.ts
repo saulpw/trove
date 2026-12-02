@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { decodeOps, encodeOps } from '../../src/net/core/codec';
-import { DriveBackend } from '../../src/net/backend/drive';
+import { BACKOFF_MS, DriveBackend, errorReason } from '../../src/net/backend/drive';
 import type { TokenSource } from '../../src/net/backend/google';
 import { memoryBudgetStore, RATE, type RateConfig } from '../../src/net/backend/rate';
 import { BackendError, type FileMeta } from '../../src/net/backend/types';
@@ -24,12 +24,14 @@ function setup(opts: { rate?: Partial<RateConfig>; owner?: boolean; privateFolde
   const clock = { t: Date.UTC(2026, 11, 1) };
   const rate = { ...RATE, ...opts.rate };
   const tok = tokens();
+  const slept: number[] = [];
   const drive = new DriveBackend({
     config: async () => ({ driveKey: KEY, googleClientId: 'gcid' }),
     fetch: fakeDriveFetch(d), now: () => clock.t, rate, ...(opts.owner ? { tokens: tok } : {}),
     ...(opts.privateFolder ? { privateFolder: opts.privateFolder } : {}),
+    sleep: async ms => { slept.push(ms); },
   });
-  return { d, drive, clock, rate, tok };
+  return { d, drive, clock, rate, tok, slept };
 }
 
 const errCode = (code: string) => (e: unknown) => e instanceof BackendError && e.code === code;
@@ -189,13 +191,13 @@ test('two first connects converge on the oldest folders; the newer ones are tras
   }
 });
 
-test('sharing: a policy 403 is sharing_refused, a sharing rate limit is blocked', async () => {
+test('sharing: a policy 403 is sharing_refused, a sharing rate limit is throttled', async () => {
   let { d, drive } = setup({ owner: true });
   d.policy = 'publishOutNotPermitted';
   await assert.rejects(drive.owner!.connect(true), errCode('sharing_refused'));
   ({ d, drive } = setup({ owner: true }));
   d.policy = 'sharingRateLimitExceeded';
-  await assert.rejects(drive.owner!.connect(true), errCode('blocked'));
+  await assert.rejects(drive.owner!.connect(true), errCode('throttled'));
 });
 
 test('appendOps and writeSnapshot write new immutable files that a follower reads back by key', async () => {
@@ -314,4 +316,81 @@ test('sync over Drive: a trashed folder vanishes after two strikes and its links
   assert.equal(records(), 1);
   assert.equal(folded().entries.size, 0, 'a vanished source leaves the live fold');
   engine.stop();
+});
+
+const refusal = (status: number, error: object) => () => Response.json({ error }, { status });
+const rateLimited = (reason: string) => refusal(403, { code: 403, errors: [{ reason }] });
+const blockPage = () => new Response('<html>Sorry... automated queries</html>', { status: 403, headers: { 'content-type': 'text/html' } });
+
+test('errorReason: errors[0].reason, else a details reason, else the status; HTML is the block page', () => {
+  const body = (error: object) => JSON.stringify({ error });
+  assert.equal(errorReason(body({ errors: [{ reason: 'userRateLimitExceeded' }], details: [{ reason: 'X' }], status: 'S' }), 'application/json'), 'userRateLimitExceeded');
+  assert.equal(errorReason(body({ status: 'PERMISSION_DENIED', details: [{ '@type': 'ErrorInfo' }, { reason: 'API_KEY_HTTP_REFERRER_BLOCKED' }] }), 'application/json'), 'API_KEY_HTTP_REFERRER_BLOCKED');
+  assert.equal(errorReason(body({ status: 'PERMISSION_DENIED' }), 'application/json'), 'PERMISSION_DENIED');
+  assert.equal(errorReason('<html>Sorry</html>', 'text/html; charset=UTF-8'), 'blockPage');
+  assert.equal(errorReason('not json', 'text/plain'), '');
+});
+
+test('a rate limit backs off 1, 2, 4, 8 s with jitter and then succeeds; no latch', async () => {
+  const { d, drive, slept } = setup();
+  seed(d, 1);
+  d.script.push(rateLimited('userRateLimitExceeded'), rateLimited('rateLimitExceeded'), refusal(429, { code: 429 }), rateLimited('userRateLimitExceeded'));
+  assert.equal((await drive.listSource(SRC)).length, 1);
+  assert.equal(slept.length, 4);
+  slept.forEach((ms, i) => assert.ok(ms >= BACKOFF_MS[i] && ms <= BACKOFF_MS[i] * 1.5, `${ms} near ${BACKOFF_MS[i]}`));
+  assert.equal(drive.budget.state().blocked, false);
+});
+
+test('a rate limit that outlasts the backoff is throttled for seconds, not a 30-minute block', async () => {
+  const { d, drive, slept } = setup();
+  seed(d, 2);
+  const files = await drive.listSource(SRC);
+  for (let i = 0; i < 5; i++) d.script.push(rateLimited('userRateLimitExceeded'));
+  await assert.rejects(drive.readFile(SRC, files[0]), (e: BackendError) => e.code === 'throttled' && e.retryAfterMs! < 60_000);
+  assert.equal(slept.length, 4);
+  assert.equal(drive.budget.state().blocked, false, 'a per-user rate limit does not latch');
+});
+
+test('a 429 on a key read latches after the backoff, as Google\'s block page does; the block page is not retried', async () => {
+  let { d, drive, slept, rate } = setup();
+  seed(d, 2);
+  let files = await drive.listSource(SRC);
+  for (let i = 0; i < 5; i++) d.script.push(refusal(429, { code: 429 }));
+  await assert.rejects(drive.readFile(SRC, files[0]), (e: BackendError) => e.code === 'blocked' && e.retryAfterMs === rate.blockBackoffMs);
+  assert.equal(slept.length, 4);
+  assert.equal(drive.budget.state().blocked, true);
+  ({ d, drive, slept } = setup());
+  seed(d, 2);
+  files = await drive.listSource(SRC);
+  d.script.push(blockPage);
+  await assert.rejects(drive.readFile(SRC, files[0]), errCode('blocked'));
+  assert.deepEqual(slept, []);
+  assert.equal(drive.budget.state().blocked, true);
+});
+
+test('a referrer-blocked key is setup and a spent daily quota is quota, neither auth nor retried', async () => {
+  const { d, drive, slept } = setup();
+  seed(d, 1);
+  d.script.push(refusal(403, { code: 403, status: 'PERMISSION_DENIED', details: [{ reason: 'API_KEY_HTTP_REFERRER_BLOCKED' }] }));
+  await assert.rejects(drive.listSource(SRC), (e: BackendError) => e.code === 'setup' && /API key/.test(e.message));
+  d.script.push(rateLimited('dailyLimitExceeded'));
+  await assert.rejects(drive.listSource(SRC), (e: BackendError) => e.code === 'quota' && /daily/.test(e.message));
+  d.script.push(rateLimited('insufficientFilePermissions'));
+  await assert.rejects(drive.listSource(SRC), errCode('auth'));
+  assert.deepEqual(slept, []);
+});
+
+test('the owner retries a 5xx on a GET and a rate limit on any method, but not a 5xx on a write', async () => {
+  const { d, drive, slept } = setup({ owner: true });
+  const owner = drive.owner!;
+  await owner.connect(true);
+  d.script.push(refusal(503, { code: 503 }), refusal(500, { code: 500 }));
+  assert.deepEqual(await owner.listPublished(), []);
+  assert.equal(slept.length, 2);
+  d.script.push(rateLimited('userRateLimitExceeded'));
+  await owner.appendOps('dev1', bytes('x'));
+  assert.equal(slept.length, 3);
+  d.script.push(refusal(503, { code: 503 }));
+  await assert.rejects(owner.appendOps('dev1', bytes('y')), (e: BackendError) => e.code === 'http' && e.extra.status === 503);
+  assert.equal(slept.length, 3, 'a create that answered 5xx may have landed');
 });

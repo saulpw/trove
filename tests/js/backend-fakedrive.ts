@@ -30,6 +30,8 @@ export const newDrive = () => ({
   offline: false,
   /** a permission-create refusal reason, as a Workspace policy or a rate limit gives */
   policy: '',
+  /** canned answers served, in order, before any request is handled */
+  script: [] as (() => Response)[],
   /** tokens that answer 401 once */
   expire: new Set<string>(),
   maxPage: 1000,
@@ -83,6 +85,8 @@ export function fakeDriveFetch(d: FakeDrive): typeof fetch {
     const bearer = (headers.get('authorization') ?? '').replace(/^Bearer /, '');
     d.requests.push({ method, url, auth: bearer });
     if (d.offline) return corsFailure();
+    const canned = d.script.shift();
+    if (canned) return canned();
     if (bearer && d.expire.delete(bearer)) return json({ error: { code: 401, errors: [{ reason: 'authError' }] } }, 401);
     const auth = bearer.replace(/^ya29\./, '');
     const key = url.searchParams.get('key');

@@ -2,6 +2,10 @@
 
 ## 2026-12-01
 
+- Drive errors in the networked app are read properly.  The reason comes from `errors[0].reason`, else a `details` reason, else the status; an HTML answer is Google's block page.  A rate limit (403 `userRateLimitExceeded`/`rateLimitExceeded`, or 429) is retried after 1, 2, 4 and 8 seconds (plus jitter), as is a 5xx on a read; one that outlasts that waits seconds, not the 30-minute block.  That block now comes only from the block page, a 429 on a key download, or a download with no CORS answer that a metadata call shows is not offline.  A key that refuses the site's address and a spent daily quota get their own messages instead of "auth".
+
+---
+
 - Moving your trove to a new folder can no longer split your devices.  If it fails before the new folder is pinned (say, the network drops mid-move), the device that tried goes back to whatever folder the pin in Drive names and trashes the half-made one, so every device stays on one folder.  If it can't even read the pin, it settles before its next write.  A pin write that reported failure but landed completes the move.
 
 - Signing out in one tab now signs out every other open tab of the networked app too (they save pending changes, then reload signed out) instead of showing the old account until reloaded.
