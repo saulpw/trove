@@ -47,7 +47,7 @@ A simple static website to share lists of links at a public mnemonic url.  e.g. 
   - `autotag.py` - Auto-tag untagged links using AI
   - `gen_probe_fixture.py` - Writes the dtrove probe fixture (300 ~20 KB JSONL/gzip/binary files + `manifest.json`); `make probe-fixture PROBE_FIXTURE=<dir>`
   - `build_vocab.ts` - TypeScript (bundled by esbuild, piped to node): TAGS.md Aliases table -> gzipped alias ops; `make vocab`
-  - `probe_run.py` - Unattended probe run: serves `_build` on localhost:8888, drives headless Chromium, reads the key from `.meta/secrets/dtrove-drive-key`, saves `.meta/spikes/dtrove-probe-results-<date>.json`; `make probe-run FOLDER=<id>`
+  - `probe_run.py` - Unattended probe run: serves `_build` on localhost:8888, drives headless Chromium, reads the key from `.meta/secrets/google-api-key`, saves `.meta/spikes/dtrove-probe-results-<date>.json`; `make probe-run FOLDER=<id>`
 - `tests/` - Python tests and test fixtures
   - `test_compact_trove.py` - Tests for compact_trove.py (strip, merge, health check, archive)
   - `test_dedup_trove.py` - Tests for dedup_trove.py

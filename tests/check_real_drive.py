@@ -38,7 +38,7 @@ from check_net_ui import serve
 
 HOME = Path.home()
 SECRETS = HOME / 'git/grayroom/.meta/secrets'
-KEY_FILE = HOME / 'git/trove/.meta/secrets/dtrove-drive-key'
+KEY_FILE = HOME / 'git/trove/.meta/secrets/google-api-key'
 PORT = 8888
 BASE = f'http://localhost:{PORT}'
 FILES = 'https://www.googleapis.com/drive/v3/files'

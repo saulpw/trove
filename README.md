@@ -170,7 +170,7 @@ restrictions are what protect the key.
 
 `make test-real-drive` runs the Drive code against real Google Drive in
 headless Chromium (opt-in, not part of `make test`).  It needs the API key in
-`~/git/trove/.meta/secrets/dtrove-drive-key` (referrer `http://localhost:8888/*`)
+`~/git/trove/.meta/secrets/google-api-key` (referrer `http://localhost:8888/*`)
 and two test accounts' refresh tokens from grayroom's Cloud project:
 `~/git/grayroom/.meta/secrets/google-test-{client,test1,saul}.json`.  Without
 `drive.appdata` in those tokens' scope, private state goes to an unshared

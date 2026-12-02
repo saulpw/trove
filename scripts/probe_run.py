@@ -15,7 +15,7 @@ from playwright.sync_api import sync_playwright
 
 ROOT = Path(__file__).resolve().parent.parent
 TROVE = Path.home() / 'git/trove'
-KEY_FILE = TROVE / '.meta/secrets/dtrove-drive-key'
+KEY_FILE = TROVE / '.meta/secrets/google-api-key'
 MANIFEST = TROVE / '.meta/tmp/dtrove-probe-fixture/manifest.json'
 SPIKES = TROVE / '.meta/spikes'
 
