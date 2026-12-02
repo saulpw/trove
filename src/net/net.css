@@ -20,6 +20,11 @@ header { flex-wrap: wrap; gap: 0.5rem; }
 #net-nav button:hover, #follows-view button:hover { background: var(--color-bg-btn-hover); }
 #connect-btn, #reconnect-btn { background: var(--net-accent) !important; color: #fff !important; border-color: var(--net-accent) !important; }
 #account { color: var(--color-text-muted); }
+#net-nav #pending-btn {
+  margin-left: -0.5rem; padding: 0; border: 0; background: none; color: var(--color-text-muted); font-size: var(--text-sm);
+}
+#net-nav #pending-btn:hover:not(:disabled) { color: var(--color-link); text-decoration: underline; }
+#net-nav #pending-btn:disabled { cursor: default; }
 #net-bookmarklet { border: 1px dashed var(--color-border-input); padding: 0.1rem 0.5rem; border-radius: 4px; }
 
 #notice {

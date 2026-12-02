@@ -9,7 +9,8 @@ bookmarklet popup add (with follows' tags in autocomplete, and a lapsed
 token reconnected), unfollow, unsent changes surviving a reload (restored
 from the queue, or sent by keepalive as the page closes), a
 vocabulary follow, "treat as..." aliases, alias suggestions, source
-nicknames, a lapsed token stalling saves until Reconnect, sign-out (seen by every open tab), and the community archive (back up now, a vanished source kept
+nicknames, a lapsed token stalling saves until Reconnect, the unsent count
+beside the account (live; a click uploads then compacts, or reconnects first), sign-out (seen by every open tab), and the community archive (back up now, a vanished source kept
 in the archive view).  Also checks the built TAGS.md vocabulary file.
 Checks the CSP header on every /net/ page, and fails on any CSP violation or page error.  With an output
 directory, saves desktop and phone screenshots there.
@@ -392,6 +393,42 @@ def check(run):
     expect(pg.locator("#reconnect-btn")).to_be_hidden(timeout=10000)
     expect(pg.locator("#notice")).to_be_hidden()
     assert run.own("o.pending()") == 0
+
+    print("the unsent count beside the account: live, and a click uploads then consolidates")
+    reopen(run.base + "/net/?backend=fake")
+    count = pg.locator("#pending-btn")
+    expect(count).to_have_text("· synced")
+    assert count.get_attribute("title") == "Upload now and consolidate"
+    assert count.get_attribute("aria-label") == "Synced: upload now and consolidate"
+    run.card(nethack).locator('[data-act="up"]').click()
+    expect(count).to_have_text("· 1 unsent")
+    assert count.get_attribute("aria-label") == "1 unsent change: upload now and consolidate"
+    run.shot("18-unsent")
+    calls = pg.evaluate("() => window.troveNet.backend.calls.length")
+    pg.evaluate("() => { window.troveNet.backend.latencyMs = 400; }")
+    count.click()
+    expect(count).to_have_text("· uploading…")
+    expect(count).to_be_disabled()
+    expect(count).to_have_text("· synced", timeout=10000)
+    pg.evaluate("() => { window.troveNet.backend.latencyMs = 150; }")
+    assert run.own("o.pending()") == 0
+    writes = pg.evaluate(f"() => window.troveNet.backend.calls.slice({calls}).filter(c => c.op === 'write').map(c => c.target)")
+    device = run.own("o.device")
+    assert device in writes and "snapshot" in writes and writes.index(device) < writes.index("snapshot"), writes
+    assert pg.evaluate("async () => (await window.troveNet.backend.owner.listPublished()).map(f => f.kind)") == ["snapshot"]
+    assert all(k != "ops" for k in pg.evaluate("async () => (await window.troveNet.backend.owner.listPrivate()).map(f => f.kind)"))
+
+    print("a click on the count while the sign-in has lapsed goes through Reconnect")
+    reopen(run.base + "/net/?backend=fake&idle=500")
+    expect(run.card(archive)).to_be_visible(timeout=10000)
+    pg.evaluate("() => window.troveNet.backend.owner.expire()")
+    run.card(archive).locator('[data-act="up"]').click()
+    expect(pg.locator("#reconnect-btn")).to_be_visible(timeout=10000)
+    expect(count).to_have_text("· 1 unsent")
+    count.click()
+    expect(pg.locator("#reconnect-btn")).to_be_hidden(timeout=10000)
+    expect(count).to_have_text("· synced")
+    expect(pg.locator("#notice")).to_be_hidden()
 
     print("sign out: back to read-only, nothing of the account left on the page")
     pg.click('h1 a[data-nav=""]')

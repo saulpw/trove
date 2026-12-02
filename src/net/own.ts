@@ -13,7 +13,7 @@ const DEVICE_KEY = 'trove-net-device';
 const ID_RE = /^[A-Za-z0-9_-]{8,64}$/;
 const PUBLISHED = 'published';
 
-export const COMPACT_AT = { files: 10, bytes: 512 * 1024 };
+export const COMPACT_AT = { files: 50, bytes: 512 * 1024 };
 export const IDLE_MS = 5 * 60_000;
 export const ROTATION_CHECK_MS = 10 * 60_000;
 export const RETIRE_AFTER_MS = 30 * 60_000;
@@ -187,8 +187,10 @@ class OpLog<R extends Stamped> {
   private files = new Map<string, R[]>();
   private inDrive = new Set<string>();
   private ready: { of: R[]; bytes: Bytes } | null = null;
+  /** the last load's listing, until a compaction outdates it */
+  private seen: FileMeta[] | null = null;
 
-  constructor(private space: Space<R>, private limits: { files: number; bytes: number }, private name: QueueSpace, private journal: Journal) {}
+  constructor(private space: Space<R>, private name: QueueSpace, private journal: Journal) {}
 
   add(r: R): void {
     this.recs.set(r.id, r);
@@ -245,7 +247,7 @@ class OpLog<R extends Stamped> {
           else throw e;
         }
       }
-      if (!gone || tries >= 2) return listed;
+      if (!gone || tries >= 2) return (this.seen = listed);
       listed = undefined;
     }
   }
@@ -279,15 +281,16 @@ class OpLog<R extends Stamped> {
     } catch { /* keepalive refused outright */ }
   }
 
-  /** Snapshot first, then trash what it covers: a crash between leaves duplicates, never gaps. */
-  async compact(force = false): Promise<boolean> {
-    const listed = (await this.space.list()).filter(f => f.kind !== 'other');
-    const ops = listed.filter(f => f.kind === 'ops');
-    const bytes = ops.reduce((n, f) => n + f.size, 0);
-    if (!force && ops.length <= this.limits.files && bytes <= this.limits.bytes) return false;
+  /** Snapshot first, then trash what it covers: a crash between leaves duplicates, never gaps.  Without `due`, whenever there is more than one file to merge. */
+  async compact(due?: (ops: FileMeta[]) => boolean): Promise<boolean> {
+    const listed = (due && this.seen) || (await this.space.list()).filter(f => f.kind !== 'other');
+    const readable = listed.filter(f => !this.unreadable.has(f.id));
+    const ops = readable.filter(f => f.kind === 'ops');
+    if (due ? !due(ops) : !ops.length && readable.length <= 1) return false;
     await this.load(listed);
     const covered = listed.filter(f => this.files.has(f.id));
     const recs = this.space.compact(this.recs.values());
+    this.seen = null;
     const snap = await this.space.snapshot(await this.space.encode(recs));
     this.landed(snap.id, recs);
     for (const f of covered) {
@@ -305,6 +308,7 @@ export interface OwnOptions {
   clock?: Clock;
   /** quiet time after the last change before a background write */
   idleMs?: number;
+  /** compact on refresh past either, whatever the files' age */
   compactAt?: { files: number; bytes: number };
   /** where unsent ops outlive the tab; without one they are only in memory */
   queue?: OpQueue;
@@ -312,6 +316,8 @@ export interface OwnOptions {
   lock?: Lock;
   /** own records or follows changed */
   onChange?: () => void;
+  /** `pending()` may have changed */
+  onPending?: () => void;
   /** a background write failed; its ops stay queued for the next flush */
   onError?: (e: unknown) => void;
 }
@@ -388,7 +394,7 @@ export class OwnTrove {
       encode: encodePrivate,
       decode: decodePrivate,
       compact: recs => [...latestBy(recs, privKey).values()],
-    }, this.limits, 'priv', this.journal);
+    }, 'priv', this.journal);
   }
 
   private opsName(): string { return `ops-${this.device}-${stamp(this.now())}.jsonl.gz`; }
@@ -404,8 +410,9 @@ export class OwnTrove {
     }),
   };
 
-  /** In order, so a drop never runs ahead of the put it undoes. */
+  /** Tells `onPending`, then queues the change in order, so a drop never runs ahead of the put it undoes. */
   private persist(fn: (q: OpQueue) => Promise<void>): void {
+    this.opts.onPending?.();
     const q = this.opts.queue;
     if (!q) return;
     this.persisting = this.persisting.then(() => fn(q)).catch(e => console.error('op queue:', e));
@@ -452,7 +459,7 @@ export class OwnTrove {
       encode: recs => encodeOps(recs, this.cryptoKey),
       decode: async b => (await decodeOps(b, this.cryptoKey, this.now())).records,
       compact: compactRecords,
-    }, this.limits, 'pub', this.journal);
+    }, 'pub', this.journal);
   }
 
   private serial<T>(fn: () => Promise<T>): Promise<T> {
@@ -461,13 +468,21 @@ export class OwnTrove {
     return p;
   }
 
-  /** Re-read both spaces; files already read are immutable, so only new ones download. */
-  refresh(): Promise<void> {
-    return this.watch(this.serial(async () => {
+  /** Re-read both spaces (files already read are immutable, so only new ones download), then compact whatever is due; a failed compaction goes to `onError`. */
+  async refresh(): Promise<void> {
+    await this.watch(this.serial(async () => {
       await this.checkRotation();
       await this.pub.load();
       this.notify();
     }), false);
+    await this.compact(false).catch(e => this.opts.onError?.(e));
+  }
+
+  /** An ops file from before today (local time), or more of them than the cap allows. */
+  private due(ops: FileMeta[]): boolean {
+    const today = new Date(this.now()).setHours(0, 0, 0, 0);
+    const bytes = ops.reduce((n, f) => n + f.size, 0);
+    return ops.length > this.limits.files || bytes > this.limits.bytes || ops.some(f => f.modified < today);
   }
 
   /** The latest `published` setting pins the current folder on every device; `retired` is the folder it replaced. */
@@ -657,7 +672,7 @@ export class OwnTrove {
     this.writePrivate({ type: 'name', src: source, name: n });
   }
 
-  /** Write queued ops now, then compact either space past its limits; the queue holds whatever fails. */
+  /** Write queued ops now; the queue holds whatever fails. */
   flush(): Promise<void> {
     this.unschedule();
     const lock = this.opts.lock ?? browserLock;
@@ -667,8 +682,6 @@ export class OwnTrove {
       await this.dropSentElsewhere();
       await this.priv.flush();
       await this.pub.flush();
-      await this.priv.compact();
-      await this.pub.compact();
       await this.persisting;
     })), true);
   }
@@ -686,13 +699,16 @@ export class OwnTrove {
     const sent = (id: string) => this.stored.has(id) && !queued.has(id);
     this.pub.forget(sent);
     this.priv.forget(sent);
+    this.opts.onPending?.();
   }
 
+  /** Each space to one snapshot: forced, or only when due.  -> either compacted */
   compact(force = true): Promise<boolean> {
-    return this.serial(async () => {
-      const priv = await this.priv.compact(force);
-      return (await this.pub.compact(force)) || priv;
-    });
+    const due = force ? undefined : (ops: FileMeta[]) => this.due(ops);
+    return this.watch(this.serial(async () => {
+      const priv = await this.priv.compact(due);
+      return (await this.pub.compact(due)) || priv;
+    }), false);
   }
 
   /** Revocation: republish everything to a fresh folder with a new key or none and pin it; the old folder goes RETIRE_AFTER_MS later.

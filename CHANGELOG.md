@@ -2,6 +2,10 @@
 
 ## 2026-12-01
 
+- The networked app consolidates your Drive files once a day instead of every 10 files.  When it opens, and on each 10-minute check, it compacts the published and private files into one snapshot if any ops file was written before today (local time), or sooner past 50 ops files or 512 KB.  Saving a change no longer compacts, so the add window never does.  Beside the account name, a muted "· 3 unsent" (or "· synced") shows the changes waiting on this device, restored ones included, and updates as they go out.  Clicking it uploads now and then consolidates regardless of the daily rule, showing "uploading…" while it runs; if the sign-in has lapsed, it opens Google's Reconnect window first.
+
+---
+
 - The networked app writes your changes to Drive less often and loses none of them.  Links, votes, saves, tags, follows, settings and nicknames go out together about 5 minutes after the last change (each change restarts the wait, hidden tab or not), and a closing tab makes a last try by fetch keepalive.  Every change is kept in IndexedDB as it is made and removed only once Drive holds it, so whatever a closed tab or a dropped connection left unsent comes back on the next open and uploads on the same 5-minute rule (at once if it is older).  Tabs take a Web Lock around each write and skip what another tab already sent.  The add window still saves its link at once, and a link it can't save (sign-in lapsed) now waits on the device too.  The sign-in-needed notice says the changes are kept on this device and upload after Reconnect.  Sign out still saves first; if that fails it asks before discarding the unsent changes, then clears them with the cache.  Compaction now starts past 10 op files (was 50).
 
 ---

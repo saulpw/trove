@@ -175,7 +175,7 @@ test('a stale device notices a rotation before a flush, at most every ten minute
   const calls = acct.b.calls.length;
   phone.addLink({ url: 'https://phone2.example/', tags: 'x' });
   await phone.flush();
-  assert.equal(acct.b.calls.slice(calls).filter(c => c.op === 'private' && c.target === 'list').length, 1);
+  assert.equal(acct.b.calls.slice(calls).filter(c => c.op === 'private' && c.target === 'list').length, 0, 'no re-check within ten minutes');
 });
 
 /** A laptop holding one link rotates while `fail` breaks: the republish, the pin write, the pin write after it lands, or the republish and every read after it. */

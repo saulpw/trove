@@ -11,10 +11,10 @@ export function memKV(): KV & { map: Map<string, string> } {
   return { map, getItem: k => map.get(k) ?? null, setItem: (k, v) => { map.set(k, v); } };
 }
 
-/** One Google account: a fake Drive, a signed-in owner for inspection, and a clock every device shares. */
-export function account() {
+/** One Google account: a fake Drive, a signed-in owner for inspection, and a clock every device shares (a ticking one unless `now` is given). */
+export function account(now?: () => number) {
   const clock = { t: T0 };
-  const now = () => (clock.t += 1000);
+  now ??= () => (clock.t += 1000);
   const b = new FakeBackend({ now });
   b.owner.signedIn = true;
   return { b, clock, now, owner: b.owner };

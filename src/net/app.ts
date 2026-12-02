@@ -44,6 +44,7 @@ let ownError = '';
 let aliasUi: ReturnType<typeof initAliasPanel>;
 let channel: BroadcastChannel | null = null;
 let ownOpts: OwnOptions = {};
+let uploading = false;
 
 const filters = (): string[] => tagFiltersFromPath(appPath(location.pathname));
 const onFollowsPage = (): boolean => appPath(location.pathname) === `/${FOLLOWS_PATH}`;
@@ -238,6 +239,19 @@ function renderHeader(): void {
   $('account').textContent = own ? own.account.email || 'Drive connected' : '';
   $('readonly-note').hidden = !!own;
   $('net-bookmarklet').hidden = !own;
+  renderPending();
+}
+
+function renderPending(): void {
+  const btn = $<HTMLButtonElement>('pending-btn');
+  btn.hidden = !own;
+  if (!own) return;
+  const n = own.pending();
+  const state = uploading ? 'uploading…' : n ? `${n} unsent` : 'synced';
+  btn.textContent = `· ${state}`;
+  btn.disabled = uploading;
+  btn.setAttribute('aria-busy', String(uploading));
+  btn.setAttribute('aria-label', `${n ? `${n} unsent change${n === 1 ? '' : 's'}` : 'Synced'}: upload now and consolidate`);
 }
 
 function render(): void {
@@ -314,7 +328,7 @@ async function connect(interactive: boolean): Promise<void> {
   };
   let o: OwnTrove;
   try {
-    o = await OwnTrove.open(owner, interactive, { ...ownOpts, onError: saveFailed });
+    o = await OwnTrove.open(owner, interactive, { ...ownOpts, onError: saveFailed, onPending: renderPending });
   } catch (e) {
     if (interactive) {
       const be = e as BackendError;
@@ -335,17 +349,22 @@ async function connect(interactive: boolean): Promise<void> {
   render();
 }
 
-/** The popup first, inside the click; then what waited goes out. */
-async function reconnect(): Promise<void> {
+/** Stalled, the sign-in popup comes first, inside the click; then what waited goes out, and with `consolidate` each space compacts to one snapshot. */
+async function upload(consolidate: boolean): Promise<void> {
   const o = own;
-  if (!o || !backend.owner) return;
+  if (!o || !backend.owner || uploading) return;
+  const stalled = o.stalled;
+  uploading = true;
+  renderPending();
   try {
-    await backend.owner.reconnect();
+    if (stalled) await backend.owner.reconnect();
     await o.flush();
+    if (consolidate) await o.compact();
     say('');
   } catch (e) {
-    say(`Could not reconnect Google Drive: ${(e as Error).message}`);
+    say(`${stalled ? 'Could not reconnect Google Drive' : 'Could not upload'}: ${(e as Error).message}`);
   }
+  uploading = false;
   render();
   refreshOwn();
 }
@@ -478,7 +497,8 @@ function wire(): void {
   }).join(' ')}`;
   $('connect-btn').addEventListener('click', () => { void connect(true); });
   $('signout-btn').addEventListener('click', () => { void signOut(); });
-  $('reconnect-btn').addEventListener('click', () => { void reconnect(); });
+  $('reconnect-btn').addEventListener('click', () => { void upload(false); });
+  $('pending-btn').addEventListener('click', () => { void upload(true); });
   $<HTMLAnchorElement>('net-bookmarklet').href = bookmarkletHref();
   $('net-bookmarklet').addEventListener('click', e => { e.preventDefault(); say('Drag "add to trove" to your bookmarks bar, then click it on any page.'); });
   $('demo-reset').hidden = !fake;

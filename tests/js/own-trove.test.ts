@@ -148,17 +148,20 @@ test('compaction keeps what folds the same: superseded ops go, deletes stay unle
   assert.deepEqual(view(compactRecords(recs)), view(recs));
 });
 
-test('past N op files a flush writes a snapshot, then trashes the files it covers', async () => {
+test('past N op files a refresh writes a snapshot, then trashes the files it covers; a flush never does', async () => {
   const acct = account();
   const me = await device(acct, { compactAt: { files: 3, bytes: 1 << 20 } });
   for (let i = 0; i < 3; i++) {
     me.addLink({ url: `https://${i}.example/`, tags: 'x' });
     await me.flush();
   }
+  await me.refresh();
   assert.equal((await acct.b.listSource(PUB)).length, 3);
   me.deleteLink('https://0.example/');
   me.addLink({ url: 'https://1.example/', tags: 'y' });
   await me.flush();
+  assert.equal((await acct.b.listSource(PUB)).length, 4);
+  await me.refresh();
   const files = await acct.b.listSource(PUB);
   assert.deepEqual(files.map(f => f.kind), ['snapshot']);
   const seen = await followerView(acct.b, PUB);
@@ -173,6 +176,7 @@ test('compaction by size, and of the private space', async () => {
   me.follow({ kind: 'drive', folderId: 'alice-folder-0001' });
   me.addLink({ url: 'https://a.example/', title: 'x'.repeat(200), tags: 'x' });
   await me.flush();
+  await me.refresh();
   assert.deepEqual((await acct.b.listSource(PUB)).map(f => f.kind), ['snapshot']);
   assert.deepEqual((await acct.owner.listPrivate()).map(f => f.kind), ['snapshot']);
   assert.equal(me.follows().length, 1);
