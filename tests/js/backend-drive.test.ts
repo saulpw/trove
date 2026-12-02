@@ -16,7 +16,7 @@ const SRC = { kind: 'drive', folderId: FOLDER } as const;
 const bytes = (s: string) => new TextEncoder().encode(s);
 
 function tokens(login = 'sam'): TokenSource & { drops: number } {
-  return { user: { sub: `sub-${login}`, email: `${login}@example.com` }, drops: 0, async token() { return `ya29.${login}`; }, drop() { this.drops++; } };
+  return { user: { sub: `sub-${login}`, email: `${login}@example.com` }, drops: 0, async token() { return `ya29.${login}`; }, async renew() { return `ya29.${login}`; }, drop() { this.drops++; } };
 }
 
 function setup(opts: { rate?: Partial<RateConfig>; owner?: boolean; privateFolder?: string } = {}) {

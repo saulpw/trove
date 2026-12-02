@@ -18,7 +18,7 @@ header { flex-wrap: wrap; gap: 0.5rem; }
   border-radius: 4px; background: var(--color-bg-btn); color: var(--color-text);
 }
 #net-nav button:hover, #follows-view button:hover { background: var(--color-bg-btn-hover); }
-#connect-btn { background: var(--net-accent) !important; color: #fff !important; border-color: var(--net-accent) !important; }
+#connect-btn, #reconnect-btn { background: var(--net-accent) !important; color: #fff !important; border-color: var(--net-accent) !important; }
 #account { color: var(--color-text-muted); }
 #net-bookmarklet { border: 1px dashed var(--color-border-input); padding: 0.1rem 0.5rem; border-radius: 4px; }
 

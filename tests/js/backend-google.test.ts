@@ -100,6 +100,22 @@ test('a box left unticked after granular consent is named, and the next popup is
   }
 });
 
+test('renew, from a click: the popup first, hinted to the remembered account; another account is refused and changes nothing', async () => {
+  const user = { sub: 'sub-sam', email: 'sam@example.com' };
+  const g = fakeGis({ silentLogin: '' });
+  const { tokens } = client(g, user);
+  await assert.rejects(tokens.token(), (e: BackendError) => e.code === 'auth');
+  g.log.length = 0;
+  const got = tokens.renew();
+  await new Promise(r => setImmediate(r));
+  assert.equal(g.log[0], 'popup');
+  assert.equal(await got, 'ya29.sam');
+  assert.equal(g.calls.at(-1)!.hint, 'sam@example.com');
+  const k = client(fakeGis({ login: 'kim' }), user);
+  await assert.rejects(k.tokens.renew(), /different account/);
+  assert.deepEqual([k.tokens.user, k.saved], [user, []]);
+});
+
 test('silent renewal answering for another account, a missing Drive scope, or another app is auth', async () => {
   const user = { sub: 'sub-sam', email: 'sam@example.com' };
   await assert.rejects(client(fakeGis({ silentLogin: 'kim' }), user).tokens.token(), /different account/);

@@ -76,6 +76,33 @@ test('a failed write stays queued, reports through onError, and goes out on the 
   assert.deepEqual(urls((await followerView(acct.b, PUB)).values()), ['https://a.example/']);
 });
 
+test('a write refused for sign-in stalls background saves until a flush gets through; other failures do not', async () => {
+  const acct = account();
+  const errors: unknown[] = [];
+  const me = await device(acct, { debounceMs: 5, onError: e => errors.push(e) });
+  const writes = () => acct.b.calls.filter(c => c.op === 'write').length;
+  acct.b.failNext('write', new BackendError('http'));
+  me.addLink({ url: 'https://a.example/', tags: 'x' });
+  await new Promise(r => setTimeout(r, 30));
+  assert.equal(me.stalled, false);
+  acct.b.failNext('write', new BackendError('auth'));
+  me.addLink({ url: 'https://b.example/', tags: 'x' });
+  await new Promise(r => setTimeout(r, 30));
+  assert.equal(me.stalled, true);
+  const sent = writes();
+  me.addLink({ url: 'https://c.example/', tags: 'x' });
+  await new Promise(r => setTimeout(r, 30));
+  assert.equal(writes(), sent, 'no blind retry while stalled');
+  assert.deepEqual(errors.map(e => (e as BackendError).code), ['http', 'auth']);
+  assert.equal(me.pending(), 3);
+  await me.flush();
+  assert.equal(me.stalled, false);
+  assert.deepEqual(urls((await followerView(acct.b, PUB)).values()), ['https://a.example/', 'https://b.example/', 'https://c.example/']);
+  me.addLink({ url: 'https://d.example/', tags: 'x' });
+  await new Promise(r => setTimeout(r, 30));
+  assert.equal(me.pending(), 0, 'background saves run again');
+});
+
 test('follows live in appDataFolder: follow and unfollow, latest wins', async () => {
   const acct = account();
   const me = await device(acct);

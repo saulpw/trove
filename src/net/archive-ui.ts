@@ -56,7 +56,7 @@ export async function connectArchive(owner: Owner, own: OwnTrove): Promise<void>
 
 function maybeBackup(): void {
   const st = host.engine.status();
-  if (archive?.due() && !st.queued && !st.downloading) void backupNow();
+  if (archive?.due() && !host.own()?.stalled && !st.queued && !st.downloading) void backupNow();
 }
 
 async function backupNow(): Promise<void> {

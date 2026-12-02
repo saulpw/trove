@@ -31,6 +31,8 @@ export interface Held { id: string; sha256: string }
 export interface Owner {
   /** Sign in (a popup only when `interactive`), make `trove/published`, and share it anyone-with-link; `folderId` pins a folder that still exists. */
   connect(interactive: boolean, folderId?: string): Promise<Account>;
+  /** From a click, once the token lapsed: sign in again as the same account. */
+  reconnect(): Promise<void>;
   /** A fresh shared folder that writes go to from now on; the old one stays until trashed. */
   newPublished(): Promise<Account>;
   listPublished(): Promise<FileMeta[]>;

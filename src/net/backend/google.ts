@@ -44,6 +44,8 @@ export interface GoogleUser { sub: string; email: string }
 export interface TokenSource {
   /** A Drive token; silently when not `interactive`, else by a popup (call it from a click). */
   token(interactive?: boolean): Promise<string>;
+  /** From a click: a popup for the remembered account; another account is refused. */
+  renew(): Promise<string>;
   /** Drive answered 401: forget the token so the next call renews it. */
   drop(): void;
   readonly user: GoogleUser | null;
@@ -152,9 +154,14 @@ export class GisTokens implements TokenSource {
     return this.tok && this.tok.expiresAt - MARGIN_MS > this.now() ? this.tok.accessToken : null;
   }
 
-  signIn(hint = ''): Promise<GoogleUser> {
+  /** `sub`: the account the popup must answer for, or nothing changes. */
+  signIn(hint = '', sub = ''): Promise<GoogleUser> {
     this.signingIn ??= (async () => {
       const { info } = await this.request(undefined, hint || this.scopeHint);
+      if (sub && info.sub !== sub) {
+        this.tok = null;
+        throw new BackendError('auth', 'Google answered for a different account than the one signed in here.  Sign out to switch accounts.');
+      }
       const user = { sub: info.sub, email: verifiedEmail(info) };
       this.user = user;
       this.deps.onUser?.(user);
@@ -183,6 +190,11 @@ export class GisTokens implements TokenSource {
     }
     if (!this.user || this.signingIn) throw new BackendError('auth', 'Google sign-in needed');
     return this.silent();
+  }
+
+  async renew(): Promise<string> {
+    await this.signIn(this.user?.email ?? '', this.user?.sub ?? '');
+    return this.fresh() ?? Promise.reject(new BackendError('auth', 'Google Drive access was not granted'));
   }
 
   drop(): void { this.tok = null; }

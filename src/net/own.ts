@@ -268,6 +268,7 @@ export class OwnTrove {
   private readonly now: () => number;
   private readonly limits: { files: number; bytes: number };
   private listeners = new Set<() => void>();
+  private stall = false;
 
   /** Sign in, then rebuild own state and follows from appDataFolder and the published folder. */
   static async open(owner: Owner, interactive: boolean, opts: OwnOptions = {}): Promise<OwnTrove> {
@@ -322,11 +323,11 @@ export class OwnTrove {
 
   /** Re-read both spaces; files already read are immutable, so only new ones download. */
   refresh(): Promise<void> {
-    return this.serial(async () => {
+    return this.watch(this.serial(async () => {
       await this.checkRotation();
       await this.pub.load();
       this.notify();
-    });
+    }), false);
   }
 
   /** The latest `published` setting pins the current folder on every device; `retired` is the folder it replaced. */
@@ -417,9 +418,22 @@ export class OwnTrove {
     }
   }
 
+  /** A write or re-read was refused for sign-in: background writes wait for a flush that gets through. */
+  get stalled(): boolean { return this.stall; }
+
+  private watch<T>(p: Promise<T>, clears: boolean): Promise<T> {
+    return p.then(v => {
+      if (clears) this.stall = false;
+      return v;
+    }, e => {
+      if (e instanceof BackendError && e.code === 'auth') this.stall = true;
+      throw e;
+    });
+  }
+
   private changed(): void {
     this.notify();
-    if (this.timer) return;
+    if (this.timer || this.stall) return;
     this.timer = setTimeout(() => {
       this.timer = null;
       this.flush().catch(e => this.opts.onError?.(e));
@@ -475,13 +489,13 @@ export class OwnTrove {
   /** Write queued ops now, then compact either space past its limits. */
   flush(): Promise<void> {
     if (this.timer) { clearTimeout(this.timer); this.timer = null; }
-    return this.serial(async () => {
+    return this.watch(this.serial(async () => {
       if (this.now() - this.checkedAt > ROTATION_CHECK_MS && await this.checkRotation()) this.notify();
       await this.priv.flush();
       await this.pub.flush();
       await this.priv.compact();
       await this.pub.compact();
-    });
+    }), true);
   }
 
   compact(force = true): Promise<boolean> {

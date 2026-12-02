@@ -311,6 +311,10 @@ export class DriveOwner implements Owner {
     return this.usePublished(await this.folder(root, PUBLISHED_FOLDER));
   }
 
+  async reconnect(): Promise<void> {
+    await this.tokens.renew();
+  }
+
   async newPublished(): Promise<Account> {
     const root = await this.folder('root', ROOT_FOLDER);
     const made = await this.api<DriveFile>('?fields=id', `${PUBLISHED_FOLDER} folder`, 'POST',

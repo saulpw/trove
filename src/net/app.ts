@@ -208,6 +208,10 @@ function renderBanner(): void {
     const min = Math.max(1, Math.ceil((status.blockedUntil - Date.now()) / 60_000));
     msgs.push(`${status.notice}.  Downloads pause and resume by themselves in about ${min} min; links already here stay.`);
   }
+  if (own?.stalled) {
+    const n = own.pending();
+    msgs.push(`Google Drive sign-in needed: ${n ? `${n} unsaved change${n === 1 ? ' waits' : 's wait'} in this tab` : 'saving is paused'} until you reconnect.`);
+  }
   if (ownError) msgs.push(ownError);
   $('notice').textContent = msgs.join('  ');
   $('notice').hidden = !msgs.length;
@@ -223,6 +227,7 @@ function renderBanner(): void {
 
 function renderHeader(): void {
   $('connect-btn').hidden = !!own || !backend?.owner;
+  $('reconnect-btn').hidden = !own?.stalled;
   $('share-btn').hidden = !own;
   $('account').hidden = !own;
   $('signout-btn').hidden = !own;
@@ -299,7 +304,10 @@ function importRatings(o: OwnTrove): void {
 async function connect(interactive: boolean): Promise<void> {
   const owner = backend.owner;
   if (!owner || own) return;
-  const saveFailed = (e: unknown) => say(`Saving to Drive failed; it will retry: ${(e as Error).message}`);
+  const saveFailed = (e: unknown) => {
+    if (own?.stalled) render();
+    else say(`Saving to Drive failed; it will retry: ${(e as Error).message}`);
+  };
   let o: OwnTrove;
   try {
     o = await OwnTrove.open(owner, interactive, { storage: kv, onError: saveFailed });
@@ -321,6 +329,21 @@ async function connect(interactive: boolean): Promise<void> {
   await engine.use(o);
   importRatings(o);
   render();
+}
+
+/** The popup first, inside the click; then what waited goes out. */
+async function reconnect(): Promise<void> {
+  const o = own;
+  if (!o || !backend.owner) return;
+  try {
+    await backend.owner.reconnect();
+    await o.flush();
+    say('');
+  } catch (e) {
+    say(`Could not reconnect Google Drive: ${(e as Error).message}`);
+  }
+  render();
+  refreshOwn();
 }
 
 /** Pending writes go out first; then the account, its cache, and the page state go, so nothing shows to the next account. */
@@ -346,9 +369,13 @@ function bookmarkletHref(): string {
   return `javascript:void((function(){var __TROVE_ADD__=${JSON.stringify(add)};${bookmarkletCode}})())`;
 }
 
-/** Own state changes on other devices (follows, a rotation) only show up on a re-read. */
+/** Own state changes on other devices (follows, a rotation) only show up on a re-read; stalled, it waits for Reconnect. */
 function refreshOwn(): void {
-  own?.refresh().catch(e => console.error('refresh:', e));
+  if (own?.stalled) return;
+  own?.refresh().catch(e => {
+    if (own?.stalled) render();
+    else console.error('refresh:', e);
+  });
 }
 
 /** Another tab signed out: this tab's last writes go out while the token still works, then a reload starts it signed out. */
@@ -427,8 +454,8 @@ function wire(): void {
   });
   window.addEventListener('popstate', () => { showingHidden = false; render(); });
   document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'hidden') own?.flush().catch(e => console.error('flush:', e));
-    else refreshOwn();
+    if (document.visibilityState !== 'hidden') refreshOwn();
+    else if (!own?.stalled) own?.flush().catch(e => console.error('flush:', e));
   });
   setInterval(refreshOwn, ROTATION_CHECK_MS);
   $('search-input').addEventListener('input', render);
@@ -443,6 +470,7 @@ function wire(): void {
   }).join(' ')}`;
   $('connect-btn').addEventListener('click', () => { void connect(true); });
   $('signout-btn').addEventListener('click', () => { void signOut(); });
+  $('reconnect-btn').addEventListener('click', () => { void reconnect(); });
   $<HTMLAnchorElement>('net-bookmarklet').href = bookmarkletHref();
   $('net-bookmarklet').addEventListener('click', e => { e.preventDefault(); say('Drag "add to trove" to your bookmarks bar, then click it on any page.'); });
   $('demo-reset').hidden = !fake;

@@ -130,6 +130,8 @@ export class FakeBackend implements Backend {
 
 export class FakeOwner implements Owner {
   signedIn = false;
+  /** this tab's token lapsed: calls fail as auth until `reconnect` */
+  private lapsed = false;
   private priv = new Map<string, { meta: FileMeta; bytes: Bytes }>();
   private ids = { n: 0 };
   /** live published folders, oldest first, as Drive's lookup orders them */
@@ -169,16 +171,25 @@ export class FakeOwner implements Owner {
 
   private async ready(op: FakeOp, target: string): Promise<void> {
     await this.b.gate(op, target);
-    if (!this.signedIn) throw new BackendError('auth', 'Google sign-in needed');
+    if (!this.signedIn || this.lapsed) throw new BackendError('auth', 'Google sign-in needed');
+  }
+
+  /** The token lapses, as a GIS token does after an hour with silent renewal refused. */
+  expire(): void { this.lapsed = true; }
+
+  async reconnect(): Promise<void> {
+    await this.b.gate('connect', this.folderId);
+    this.lapsed = false;
   }
 
   async connect(interactive: boolean, folderId?: string): Promise<Account> {
     await this.b.gate('connect', this.folderId);
+    if (interactive) this.lapsed = false;
     if (interactive && !this.signedIn) {
       this.signedIn = true;
       this.b.onWrite?.();
     }
-    if (!this.signedIn) throw new BackendError('auth', 'Google sign-in needed');
+    if (!this.signedIn || this.lapsed) throw new BackendError('auth', 'Google sign-in needed');
     if (folderId && this.pubs.includes(folderId)) this.folderId = folderId;
     else if (!this.pubs.includes(this.folderId)) this.folderId = this.pubs[0] ?? this.made();
     this.b.folder(this.folderId);

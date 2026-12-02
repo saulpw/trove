@@ -2,6 +2,8 @@
 
 ## 2026-12-01
 
+- When the Google sign-in lapses while the networked app is open, saving now pauses and says so ("Google Drive sign-in needed", with the number of changes waiting) instead of claiming it will retry, and a "Reconnect Google Drive" button opens Google's window for the same account, then saves what waited.  The add window has the same button.  While paused, the app makes no background Drive requests.
+
 - Leaving one of Google's two Drive boxes unticked now says which box (and what trove keeps with it) instead of "access was not granted", and the next Connect Drive click opens Google's window for the same account.
 
 - Connect Drive no longer gets its Google popup blocked for a returning user.  The click went to a silent token request first, which spent the click (and could open a Google window of its own) before the real popup.  A click now opens the popup at once, with no account hint, so Google's account chooser shows.  Google's sign-in script loads with the page, in the app and in the add window, rather than on hover.

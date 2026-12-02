@@ -5,9 +5,10 @@ Serves _build as Netlify would (netlify.toml's headers and 200 rewrites),
 then drives Chromium through:
 signed-out follow, cold-start progress, connect, vote (root and tag page),
 save, the share panel and encryption rotation, the Google block notice, the
-bookmarklet popup add (with follows' tags in autocomplete), unfollow, a
+bookmarklet popup add (with follows' tags in autocomplete, and a lapsed
+token reconnected), unfollow, a
 vocabulary follow, "treat as..." aliases, alias suggestions, source
-nicknames, sign-out (seen by every open tab), and the community archive (back up now, a vanished source kept
+nicknames, a lapsed token stalling saves until Reconnect, sign-out (seen by every open tab), and the community archive (back up now, a vanished source kept
 in the archive view).  Also checks the built TAGS.md vocabulary file.
 Checks the CSP header on every /net/ page, and fails on any CSP violation or page error.  With an output
 directory, saves desktop and phone screenshots there.
@@ -213,8 +214,12 @@ def check(run):
     expect(popup.locator("#add-suggest")).to_contain_text("roguelike")
     popup.fill("#add-tags", "help docs")
     run.shot("08-add-popup", popup)
+    popup.evaluate("() => window.troveAdd.backend.owner.expire()")
+    popup.click("#add-submit")
+    expect(popup.locator("#add-reconnect")).to_be_visible(timeout=10000)
+    expect(popup.locator("#add-status")).to_contain_text("sign-in needed")
     with popup.expect_event("close", timeout=10000):
-        popup.click("#add-submit")
+        popup.click("#add-reconnect")
     other.close()
     pg.click('h1 a[data-nav=""]')
     expect(run.card(run.base + "/help.html")).to_contain_text("yours", timeout=10000)
@@ -336,6 +341,25 @@ def check(run):
         run.shot("16-phone-aliases")
         pg.click("#alias-close")
         pg.set_viewport_size(DESKTOP)
+
+    print("the token lapses: saving stalls visibly, then Reconnect sends what waited")
+    pg.click('h1 a[data-nav=""]')
+    expect(run.card(archive)).to_be_visible(timeout=10000)
+    pg.evaluate("() => window.troveNet.backend.owner.expire()")
+    writes = "() => window.troveNet.backend.calls.filter(c => c.op === 'write').length"
+    run.card(archive).locator('[data-act="up"]').click()
+    expect(pg.locator("#reconnect-btn")).to_be_visible(timeout=10000)
+    expect(pg.locator("#notice")).to_contain_text("sign-in needed: 1 unsaved change waits")
+    sent = pg.evaluate(writes)
+    run.card(archive).locator('[data-act="up"]').click()
+    pg.wait_for_timeout(3000)
+    assert pg.evaluate(writes) == sent, "no blind retry while stalled"
+    expect(pg.locator("#notice")).to_contain_text("2 unsaved changes")
+    run.shot("17-reconnect")
+    pg.click("#reconnect-btn")
+    expect(pg.locator("#reconnect-btn")).to_be_hidden(timeout=10000)
+    expect(pg.locator("#notice")).to_be_hidden()
+    assert run.own("o.pending()") == 0
 
     print("sign out: back to read-only, nothing of the account left on the page")
     pg.click('h1 a[data-nav=""]')
