@@ -47,8 +47,8 @@
   status = 200
 
 [[redirects]]
-  from = "/_plugin"
-  to = "/_plugin.html"
+  from = "/_import"
+  to = "/_import.html"
   status = 200
 
 [[redirects]]

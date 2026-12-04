@@ -7,7 +7,9 @@ A simple static website to share lists of links at a public mnemonic url.  e.g. 
   - `index.html` - The site page (see `net/app.ts` below)
   - `_help.html` - Help page (`/_help`)
   - `_privacy.html` - Privacy policy page (`/_privacy`)
-  - `_plugin.html` - `/_plugin`, the extension's official page (its Web Store URL): install links per browser
+  - `_site.jsonl` - The site's built-in linkset (trove.jsonl format, absolute goodlinks.pw URLs), followed first by every visitor (`withSite()` in `app.ts`; not under `?backend=fake`).  Its links carry `_` tags; `hideInternal()` in `model.ts` shows `_`-tagged links only when the filter names an `_` tag, so `/_plugin` (the extension's Web Store URL) is the `_plugin` tag view and the rest of the site never shows them.
+  - `_import.html`, `net/import.ts` - `/_import`: a trove.jsonl file or pasted text, imported into the own trove (`troveToRecords` + `importLinks`, append-only open; a `login` link when silent login fails).
+  - `llms.txt` - `/llms.txt`: for agents migrating a person's bookmarks (sources, conversion to trove.jsonl, the `/_import` step).
   - `style.css` - Frontend CSS styles
   - `links.ts` - `Link` type (with optional provenance `via`/`sources`/`score`), `LinkSource`, `jsonlSource()`, `parseLinksJsonl()`, `parseTags()`, `normalizeUrl()`
   - `filter.ts` - Pure filtering and sorting: `tagFiltersFromPath()`, `matchesTagFilters()`, `filterLinksByTime()`, `searchLinks()`, `splitByRating()`, `sortLinks()`

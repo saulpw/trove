@@ -97,3 +97,6 @@ header { flex-wrap: wrap; gap: 0.5rem; }
 #alias-status { font-size: 13px; min-height: 1.2em; }
 .source-name { cursor: text; }
 .rename-input { font: inherit; font-weight: 600; padding: 0.1rem 0.3rem; border: 1px solid var(--color-border-input); border-radius: 4px; width: 16rem; max-width: 100%; }
+
+.import-form { display: flex; flex-direction: column; gap: 0.6rem; max-width: 40rem; }
+.import-form textarea { font-family: monospace; font-size: var(--text-sm); }

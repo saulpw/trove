@@ -2,6 +2,12 @@
 
 ## 2026-12-03
 
+- The site ships its own small linkset (`/_site.jsonl`) that every visitor follows: the Firefox extension, help, import, llms.txt and the privacy policy.  Its links carry tags that start with `_`, which show only on `_` tag pages, so `/_plugin` is now an ordinary page of link cards and the front page is unchanged.
+- `/_import` imports a trove.jsonl file (or pasted text) into your own trove, keeping each link's date.
+- `/llms.txt` tells an agent how to migrate someone's bookmarks: where browsers and bookmark services keep or export them, the trove.jsonl format, and the `/_import` step.
+
+---
+
 - Extension 0.4 is named "goodlinks" (toolbar tooltip "add to goodlinks", options page, store listings), and its panel header reads "add to goodlinks".  Firefox 0.4 is signed; Firefox installs from goodlinks.pw update to it once it is deployed.
 
 ---

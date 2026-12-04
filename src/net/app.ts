@@ -15,7 +15,7 @@ import { initAliasPanel } from './alias-panel';
 import { renderNetCards } from './cards';
 import { FOLLOWS_KEY, handOver, LocalFollows, NAMES_KEY, withVocab, type Follows } from './follows';
 import {
-  BASE, FOLLOWS_PATH, VOCAB_PATH, appPath, expandFor, myVotes, nextVote, progress, ratingsOf, ratingsToVotes, saveFields,
+  BASE, FOLLOWS_PATH, SITE_LINKS, VOCAB_PATH, appPath, hideInternal, expandFor, myVotes, nextVote, progress, ratingsOf, ratingsToVotes, saveFields,
   sourceLabel, sourceLine, tagNames, tagsInUse, voteTags, type NetLink,
 } from './model';
 import { NAME_MAX, OwnTrove, ROTATION_CHECK_MS, type OwnOptions } from './own';
@@ -60,14 +60,25 @@ function rememberOwn(o: OwnTrove): void {
   try { if (kv?.getItem(OWN_KEY) !== link) kv?.setItem(OWN_KEY, link); } catch { /* storage blocked */ }
 }
 
+const siteLinks: FollowTarget = { kind: 'url', url: `${location.origin}/${SITE_LINKS}` };
+
+/** Every visitor follows the site's own linkset first (not on the fake backend, which has no web). */
+function withSite(list: FollowList): FollowList {
+  return {
+    follows: () => (fake ? list.follows() : [{ target: siteLinks }, ...list.follows()]),
+    subscribe: fn => list.subscribe(fn),
+    ...(list.records ? { records: () => list.records!() } : {}),
+  };
+}
+
 /** Logged out: this browser's follows, plus the owner's own folder read like any other source. */
-const loggedOut: FollowList = {
+const loggedOut: FollowList = withSite({
   follows: () => {
     const t = rememberedOwn();
     return t ? [...local.follows(), { target: t }] : local.follows();
   },
   subscribe: fn => local.subscribe(fn),
-};
+});
 
 /** Nicknames for "via" lines; logged out, the owner's own folder reads as "you". */
 function viaNames(): Map<string, string> {
@@ -105,7 +116,7 @@ function renderLinks(): void {
   document.querySelector('h1')!.innerHTML = crumbs.join(' <span class="breadcrumb-sep">/</span> ');
   document.title = tagFilter.length ? `${tagFilter.join('/')} - ${siteName()}` : siteName();
 
-  const all = viewLinks(folded, tagFilter, { expand: expandFor(folded, follows.follows()), names: viaNames() });
+  const all = hideInternal(viewLinks(folded, tagFilter, { expand: expandFor(folded, follows.follows()), names: viaNames() }), tagFilter);
   names = tagNames(all);
   const period = $<HTMLSelectElement>('time-filter-select').value;
   const matched = searchLinks(filterLinksByTime(all, period), $<HTMLInputElement>('search-input').value);
@@ -368,7 +379,7 @@ async function connect(interactive: boolean): Promise<void> {
   if (await handOver(engine, local, o)) await o.flush().catch(saveFailed);
   await connectArchive(owner, o);
   follows = o;
-  await engine.use(o);
+  await engine.use(withSite(o));
   importRatings(o);
   render();
 }

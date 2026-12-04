@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { fold } from '../../src/net/core/fold';
 import { renderNetCards } from '../../src/net/cards';
 import {
-  addParams, ago, appPath, myVotes, netLinks, nextVote, progress, ratingsOf, ratingsToVotes, saveFields, sourceLabel, voteTags,
+  addParams, ago, appPath, hideInternal, myVotes, netLinks, nextVote, progress, ratingsOf, ratingsToVotes, saveFields, sourceLabel, voteTags,
 } from '../../src/net/model';
 import { SELF, type SourceStatus, type SyncStatus } from '../../src/net/sync';
 import { link, src, U, vote } from './core-fixtures';
@@ -122,4 +122,11 @@ test('cards: no inline handlers, text escaped, votes marked, thumbnails only for
   const c = renderNetCards([{ ...links.find(l => l.url === U('c'))!, thumbnail: 'https://img.example/c.png' }], { votes: () => [0], signedIn: false });
   assert.doesNotMatch(c, /<img/, 'upvote-only link loads no image');
   assert.doesNotMatch(c, /data-act="save"/, 'signed out: no save');
+});
+
+test('links with an _ tag show only under an _ filter', () => {
+  const links = [{ url: 'a', tags: 'games' }, { url: 'b', tags: '_plugin firefox' }, { url: 'c' }];
+  assert.deepEqual(hideInternal(links, []).map(l => l.url), ['a', 'c']);
+  assert.deepEqual(hideInternal(links, ['firefox']).map(l => l.url), ['a', 'c']);
+  assert.deepEqual(hideInternal(links, ['_plugin']).map(l => l.url), ['a', 'b', 'c']);
 });

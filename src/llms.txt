@@ -1,0 +1,39 @@
+# goodlinks
+
+> A link collection organized by tags.  Each person's links live in their own Google Drive; this site only shows them.  An agent can migrate a person's existing bookmarks by converting them to a trove.jsonl file, which the person imports at /_import.
+
+## Migrating bookmarks
+
+1. Get the person's bookmarks as a file.  Common sources:
+   - Chrome, Edge, Brave: the profile's `Bookmarks` JSON file (e.g. `~/.config/google-chrome/Default/Bookmarks`, `~/Library/Application Support/Google/Chrome/Default/Bookmarks`), or an HTML export from the bookmark manager.
+   - Firefox: Bookmarks > Manage Bookmarks > Import and Backup > Export Bookmarks to HTML, or the `moz_bookmarks`/`moz_places` tables in the profile's `places.sqlite` (copy it first; Firefox locks it).
+   - Safari, and most other tools: the Netscape bookmark HTML export (`<DT><A HREF=... ADD_DATE=... TAGS=...>`).
+   - Pinboard: JSON export (`href`, `description`, `extended`, `tags`, `time`).
+   - Pocket, Raindrop, Instapaper: CSV export (url, title, tags, time added).
+2. Convert each bookmark to one line of trove.jsonl (below).  Turn folder names into tags, and keep the tool's own tags.
+3. Give the file to the person.  They open https://goodlinks.pw/_import, log in with Google, choose the file, and press Import.  Importing the same file twice doesn't duplicate links.
+
+## trove.jsonl
+
+One JSON object per line, UTF-8:
+
+```
+{"url": "https://example.com/page", "title": "Example page", "tags": "games retro", "notes": "why it's worth keeping", "added": "2024-05-01T12:00:00+00:00"}
+```
+
+- `url` (required): an absolute http or https URL.  Other schemes (javascript:, file:, place:) are dropped.
+- `title`: up to 500 characters.
+- `tags`: space-separated.  Tags are lowercased; a tag has no spaces or `/` and is at most 64 characters.  At most 50 tags per link.  Tags starting with `_` are reserved for the site.
+- `notes`: up to 4000 characters.
+- `added`: ISO 8601 time the bookmark was made; keep the original date.
+- `thumbnail`: optional image URL.
+
+Tag style that works well here: short, lowercase, one word, no hyphens (`games`, `retro`, `oss`).  Plural for a category (`games`), singular for a specific kind of thing (`game`).
+
+Skip duplicates by URL, and skip a browser's built-in bookmarks (its default "Getting Started" and the like) unless the person wants them.
+
+## Other pages
+
+- /_help: how browsing, tag paths and voting work
+- /_privacy: what is stored where
+- /_plugin: the browser extension

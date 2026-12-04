@@ -32,6 +32,15 @@ export interface NetLink extends Link {
   gone?: Gone;
 }
 
+/** The site's built-in linkset (help, plugins), followed by every visitor. */
+export const SITE_LINKS = '_site.jsonl';
+
+/** Links with an `_` tag are the site's own pages: shown only when the filter names an `_` tag. */
+export function hideInternal<L extends { tags?: string }>(links: L[], filter: readonly string[]): L[] {
+  if (filter.some(t => t.startsWith('_'))) return links;
+  return links.filter(l => !(l.tags ?? '').split(' ').some(t => t.startsWith('_')));
+}
+
 /** `/games/-retro/` -> `/games/-retro`, '' at the root. */
 export function appPath(pathname: string): string {
   const rest = pathname.startsWith(BASE) ? pathname.slice(BASE.length) : pathname;
