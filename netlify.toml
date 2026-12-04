@@ -47,6 +47,11 @@
   status = 200
 
 [[redirects]]
+  from = "/_plugin"
+  to = "/plugin.html"
+  status = 200
+
+[[redirects]]
   from = "/privacy"
   to = "/privacy.html"
   status = 200

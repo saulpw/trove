@@ -1,6 +1,6 @@
 BUILDDIR := _build
 
-.PHONY: setup setup-worktrees serve add build typecheck test test-js test-csp test-net-ui test-real-drive dedup compact compact-fast extract-inbox import process-issues process-local fill-titles add-user remove-user list-users web-extract web-import pull-links push-links tags create-build-hook normalize-tags autotag rewrite-amazon probe-fixture probe-run vocab extension test-extension extension-release extension-firefox-sign extension-chrome-zip
+.PHONY: setup setup-worktrees serve add build typecheck test test-js test-csp test-net-ui test-real-drive dedup compact compact-fast extract-inbox import process-issues process-local fill-titles add-user remove-user list-users web-extract web-import pull-links push-links tags create-build-hook normalize-tags autotag rewrite-amazon probe-fixture probe-run vocab extension test-extension extension-release extension-firefox-sign extension-chrome-zip extension-art
 
 COUNT ?= 1
 
@@ -55,7 +55,7 @@ build: pull-links tags vocab
 	npx esbuild src/bookmarklet.ts --bundle --outfile=${BUILDDIR}/bookmarklet.js
 	npx esbuild src/net/app.ts --bundle --loader:.txt=text --outfile=${BUILDDIR}/app.js
 	npx esbuild src/net/submit.ts --bundle --outfile=${BUILDDIR}/submit.js
-	cp src/help.html src/submit.html src/privacy.html src/style.css src/net/net.css ${BUILDDIR}/
+	cp src/help.html src/submit.html src/privacy.html src/plugin.html src/style.css src/net/net.css ${BUILDDIR}/
 	sed 's/BUILD_TIMESTAMP/$(shell date +%s)/' src/index.html > ${BUILDDIR}/index.html
 	python3 scripts/dedup_trove.py .links/trove-log.jsonl ${BUILDDIR}/trove.jsonl
 	mkdir -p ${BUILDDIR}/ext && if [ -d extension/release ]; then cp -r extension/release/. ${BUILDDIR}/ext/; fi
@@ -65,7 +65,7 @@ extension:
 	for b in chrome firefox; do \
 		d=${BUILDDIR}/extension-$$b; mkdir -p $$d && \
 		npx esbuild extension/background.ts extension/content.ts extension/site.ts extension/options.ts --bundle --outdir=$$d --log-level=warning && \
-		cp extension/options.html extension/options.css $$d/ && \
+		cp extension/options.html extension/options.css extension/icon-*.png $$d/ && \
 		python3 scripts/extension_manifest.py $$b extension/manifest.json $$d/manifest.json || exit 1; \
 	done
 
@@ -83,6 +83,10 @@ extension-chrome-zip: extension
 	python3 scripts/extension_manifest.py chrome-store extension/manifest.json ${BUILDDIR}/extension-chrome/manifest.json
 	cd ${BUILDDIR}/extension-chrome && zip -qr ../trove-chrome-${EXT_VERSION}.zip .
 	python3 scripts/extension_manifest.py chrome extension/manifest.json ${BUILDDIR}/extension-chrome/manifest.json
+
+# Icons from extension/icon.svg, and the Web Store screenshot into .meta/tmp
+extension-art: build
+	${PLAYWRIGHT_PY} scripts/extension_art.py ${BUILDDIR} ${HOME}/git/trove/.meta/tmp/trove-store-screenshot.png
 
 test-extension: extension
 	${PLAYWRIGHT_PY} tests/check_extension.py ${BUILDDIR}/extension-chrome

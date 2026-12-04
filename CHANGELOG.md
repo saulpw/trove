@@ -2,6 +2,10 @@
 
 ## 2026-12-03
 
+- Extension 0.3 is signed for Firefox and installable from goodlinks.pw (the header's "add to trove" on Firefox, or goodlinks.pw/_plugin).  It has a stand-in "link trove" icon.  goodlinks.pw/_plugin is the extension's page, with install links per browser.
+
+---
+
 - The header's "add to trove" links to the extension on Firefox (a signed `.xpi` served from goodlinks.pw, with self-hosted updates) and, once its store listing exists, on Chrome.  Other browsers keep "Drag to bookmarks".  With the extension installed, the link goes away.  Extension 0.3 declares its data use for Firefox (`browsingActivity`, `websiteContent`) and needs Firefox 140.
 
 ---
