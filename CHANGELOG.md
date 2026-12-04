@@ -2,6 +2,10 @@
 
 ## 2026-12-04
 
+- Extension log: each toolbar click now logs whether the script went in and where the panel landed (size, position, and whether something covers it).  Two log writes at once no longer drop an entry.
+
+---
+
 - Extension and bookmarklet: the add panel was invisible on Substack in Firefox (the panel hung off the end of a 300,000px scrolling body, and Firefox skipped painting it).  The panel is now pinned to the window from `<html>`.
 
 ---

@@ -50,10 +50,17 @@ export async function login(interactive: boolean, hint = ''): Promise<Session> {
   return s;
 }
 
-export async function log(kind: string, ok: boolean, detail: string): Promise<void> {
-  const entries = ((await ext.storage.local.get('log')).log as LogEntry[] | undefined) ?? [];
-  entries.unshift({ at: Date.now(), kind, ok, detail });
-  await ext.storage.local.set({ log: entries.slice(0, 100) });
+let logged: Promise<void> = Promise.resolve();
+
+/** One write at a time: two overlapping read-modify-writes would drop an entry. */
+export function log(kind: string, ok: boolean, detail: string): Promise<void> {
+  const at = Date.now();
+  logged = logged.catch(() => {}).then(async () => {
+    const entries = ((await ext.storage.local.get('log')).log as LogEntry[] | undefined) ?? [];
+    entries.unshift({ at, kind, ok, detail });
+    await ext.storage.local.set({ log: entries.slice(0, 100) });
+  });
+  return logged;
 }
 
 /** The Drive token for `DriveOwner`: the stored one while fresh, else silent renewal, else (interactive) Google's window. */

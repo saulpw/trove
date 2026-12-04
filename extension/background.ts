@@ -98,6 +98,9 @@ async function renew(kind: string): Promise<void> {
 async function handle(msg: ExtMessage): Promise<unknown> {
   try {
     switch (msg.type) {
+      case 'panel-shown':
+        await log('panel', true, String(msg.detail));
+        return null;
       case 'panel-failed':
         await addWindow(String(msg.url ?? ''), String(msg.title ?? ''), String(msg.error));
         return null;
@@ -161,5 +164,6 @@ ext.runtime.onConnect.addListener(port => {
 ext.action.onClicked.addListener(tab => {
   const open = tab.id === undefined ? Promise.reject(new Error('no tab'))
     : ext.scripting.executeScript({ target: { tabId: tab.id }, files: ['content.js'] });
-  open.catch(e => addWindow(tab.url ?? '', tab.title ?? '', (e as Error).message)).catch(() => {});
+  open.then(() => log('open', true, `${tab.url ?? 'this page'}: script injected`),
+    e => addWindow(tab.url ?? '', tab.title ?? '', (e as Error).message)).catch(() => {});
 });
