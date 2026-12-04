@@ -195,6 +195,30 @@ test('local nicknames and vocabulary marks move into the own trove without overw
   await own.flush();
 });
 
+test('signed-out votes fold as the owner\'s, then move into the own trove at login', async () => {
+  const { clock, b, engine, folded } = await setup();
+  const kv = memKV();
+  const local = new LocalFollows(kv);
+  local.vote(U('a'), '', 1, 'A');
+  local.vote(U('a'), 'games', -1);
+  local.vote(U('b'), '', 1);
+  local.vote(U('b'), '', 0);
+  local.vote(U('a'), '', -1, 'A');
+  assert.deepEqual(new LocalFollows(kv).records().map(r => [r.url, r.tag, r.v]), [[U('a'), 'games', -1], [U('a'), '', -1]]);
+  await engine.use({ follows: () => [], subscribe: fn => local.subscribe(fn), records: () => local.records() });
+  await engine.start();
+  await clock.advance(1000);
+  assert.equal(folded().votes.get(U('a'))?.get(SELF)?.get('')?.v, -1);
+
+  const own = await ownOf(b, clock);
+  assert.equal(await handOver(engine, local, own), true);
+  assert.deepEqual(local.records(), []);
+  assert.deepEqual(own.records().flatMap(r => (r.type === 'vote' ? [[r.url, r.tag, r.v, r.title]] : [])),
+    [[U('a'), 'games', -1, undefined], [U('a'), '', -1, 'A']]);
+  assert.equal(await handOver(engine, local, own), false, 'nothing left to move');
+  await own.flush();
+});
+
 test('connecting Drive after following while signed out keeps the downloaded files', async () => {
   const { clock, b, engine, put, urls, reads } = await setup();
   await put('folder-alpha', 'ops-d-1.jsonl.gz', [link('a', 'x', t0)]);

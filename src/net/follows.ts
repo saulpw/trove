@@ -1,3 +1,4 @@
+import { checkRecord, newOpId, type Vote, type VoteRec } from './core/records';
 import { formatFollow, parseFollow, sourceId, type FollowTarget } from './core/share';
 import { cleanName, NAME_MAX, type KV } from './own';
 import type { FollowList } from './sync';
@@ -15,6 +16,12 @@ export interface Follows extends FollowList {
 
 export const FOLLOWS_KEY = 'trove-net-follows';
 export const NAMES_KEY = 'trove-net-names';
+export const VOTES_KEY = 'trove-net-votes';
+
+/** Where signed-out votes go on connect: `OwnTrove` is one. */
+export interface Voter {
+  vote(url: string, tag: string, v: Vote, title?: string): unknown;
+}
 
 /** `cur` plus a key and vocabulary mark from `t` when it has them. */
 function merged(cur: FollowTarget, t: FollowTarget): FollowTarget {
@@ -23,7 +30,7 @@ function merged(cur: FollowTarget, t: FollowTarget): FollowTarget {
   return out;
 }
 
-/** Follows kept in this browser while signed out; `moveInto` hands them to the owner's trove on connect. */
+/** Follows and votes kept in this browser while signed out; `moveInto` hands them to the owner's trove on connect. */
 export class LocalFollows implements Follows {
   private listeners = new Set<() => void>();
 
@@ -70,6 +77,25 @@ export class LocalFollows implements Follows {
     this.put(NAMES_KEY, Object.fromEntries(names));
   }
 
+  /** The latest vote per URL and tag; withdrawn ones are dropped. */
+  records(): VoteRec[] {
+    let raw: unknown = [];
+    try { raw = JSON.parse(this.kv?.getItem(VOTES_KEY) ?? '[]'); } catch { /* unreadable: none */ }
+    const out: VoteRec[] = [];
+    for (const r of Array.isArray(raw) ? raw : []) {
+      const c = checkRecord(r);
+      if (c.ok && c.rec.type === 'vote') out.push(c.rec);
+    }
+    return out;
+  }
+
+  vote(url: string, tag: string, v: Vote, title?: string): void {
+    const rest = this.records().filter(r => r.url !== url || r.tag !== tag);
+    const c = checkRecord({ type: 'vote', id: newOpId(), ts: Date.now(), url, tag, v, title });
+    if (!c.ok) throw new Error(`bad vote: ${c.error}`);
+    this.put(VOTES_KEY, v ? [...rest, c.rec] : rest);
+  }
+
   follow(t: FollowTarget): void {
     this.save([...this.follows().filter(f => f.source !== sourceId(t)).map(f => f.target), t]);
   }
@@ -83,8 +109,8 @@ export class LocalFollows implements Follows {
     return () => this.listeners.delete(fn);
   }
 
-  /** Follow everything here from `own` (keys, vocabulary marks, and nicknames included), then forget the local list. */
-  moveInto(own: Follows): void {
+  /** Follow and vote everything here from `own` (keys, vocabulary marks, and nicknames included), then forget the local list. */
+  moveInto(own: Follows & Voter): void {
     const have = new Map(own.follows().map(f => [f.source, f.target]));
     for (const { source, target } of this.follows()) {
       const cur = have.get(source);
@@ -93,8 +119,10 @@ export class LocalFollows implements Follows {
     }
     const named = own.names();
     for (const [source, name] of this.names()) if (!named.has(source)) own.rename(source, name);
+    for (const r of this.records()) own.vote(r.url, r.tag, r.v, r.title);
     this.save([]);
     this.put(NAMES_KEY, {});
+    this.put(VOTES_KEY, []);
   }
 }
 
@@ -104,10 +132,10 @@ export function withVocab(t: FollowTarget, on: boolean): FollowTarget {
   return out;
 }
 
-/** On connect: detach the engine, then move the signed-out follows into `own`, so emptying the local list drops no cached files.  -> whether any moved */
-export async function handOver(engine: { use(list: FollowList | null): Promise<void> }, local: LocalFollows, own: Follows): Promise<boolean> {
+/** On connect: detach the engine, then move the signed-out follows and votes into `own`, so emptying the local list drops no cached files.  -> whether any moved */
+export async function handOver(engine: { use(list: FollowList | null): Promise<void> }, local: LocalFollows, own: Follows & Voter): Promise<boolean> {
   await engine.use(null);
-  if (!local.follows().length) return false;
+  if (!local.follows().length && !local.records().length) return false;
   local.moveInto(own);
   return true;
 }

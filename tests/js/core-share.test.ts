@@ -31,6 +31,15 @@ test('accepted input shapes', () => {
   assert.equal(formatFollow({ kind: 'drive', folderId: FOLDER }, `${APP}#old`), `${APP}#follow=${FOLDER}`);
 });
 
+test('a Drive folder URL follows the folder', () => {
+  const t = { kind: 'drive', folderId: FOLDER };
+  for (const u of [`https://drive.google.com/drive/folders/${FOLDER}`, `https://drive.google.com/drive/folders/${FOLDER}?usp=sharing`,
+    `https://drive.google.com/drive/u/1/folders/${FOLDER}`, `https://drive.google.com/open?id=${FOLDER}`]) {
+    assert.deepEqual(parseFollow(u), t, u);
+  }
+  assert.deepEqual(parseFollow('https://drive.google.com/file/d/x'), { kind: 'url', url: 'https://drive.google.com/file/d/x' });
+});
+
 test('malformed links are rejected', () => {
   for (const bad of ['', 'short', `${FOLDER}.shortkey`, `${FOLDER}.${KEY}x`, `#follow=${FOLDER}/x`, '#follow=%E0%A4%A',
     '#follow=javascript%3Aalert(1)', 'javascript:alert(1)', `#follow=ftp%3A%2F%2Fa.com%2F`, 'https://app/#follow=']) {

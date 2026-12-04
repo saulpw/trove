@@ -134,13 +134,7 @@ def check(run):
     expect(pg.locator('.source[data-source="drive:fake-carol-folder"]')).to_contain_text("1/1 files")
     run.shot("03-follows-synced")
 
-    print("login; local follows move into the own trove")
-    pg.click("#connect-btn")
-    expect(pg.locator("#account")).to_have_text("me@example.com")
-    expect(pg.locator("#connect-btn")).to_be_hidden()
-    assert run.own("o.follows().length") == 4, "follows moved into Drive"
-
-    print("root page: via and score, vote, save")
+    print("root page signed out: via and score, a vote kept in the browser")
     pg.click('h1 a[data-nav=""]')
     nethack = "https://www.nethack.org/"
     expect(run.card(nethack)).to_contain_text("via fake-alice-folder, fake-bob-folder")
@@ -150,6 +144,16 @@ def check(run):
     run.card(nethack).locator('[data-act="up"]').click()
     expect(run.card(nethack).locator(".rating-value")).to_have_text("3")
     expect(run.card(nethack).locator(".vote-up")).to_have_class("net-act vote-up on")
+
+    print("login; local follows and votes move into the own trove")
+    pg.click("#connect-btn")
+    expect(pg.locator("#account")).to_have_text("me@example.com")
+    expect(pg.locator("#connect-btn")).to_be_hidden()
+    assert run.own("o.follows().length") == 4, "follows moved into Drive"
+    expect(run.card(nethack).locator(".vote-up")).to_have_class("net-act vote-up on")
+    expect(run.card(nethack).locator(".rating-value")).to_have_text("3")
+
+    print("save")
     assert run.own("o.records().some(r => r.type === 'vote' && r.url === %r && r.tag === '' && r.v === 1)" % nethack)
     run.card(pico).locator('[data-act="save"]').click()
     expect(run.card(pico)).to_contain_text("yours")
@@ -267,11 +271,11 @@ def check(run):
     pg.click('h1 a[data-nav=""]')
     expect(run.card(nethack)).to_contain_text("via alice, fake-bob-folder")
 
-    print("follow a vocabulary link; its aliases apply")
+    print("opening a vocabulary follow link follows it at once; its aliases apply")
     pg.click('a[data-nav="/_follows"]')
-    pg.click('#demo-follows a:text-is("fake-vocab-folder")')
-    assert pg.input_value("#follow-input").endswith("&vocab=1")
-    pg.click('#follow-form button[type="submit"]')
+    expect(pg.locator("#my-follow-link")).to_have_value(re.compile(r"#follow="))
+    pg.goto(run.base + "/?backend=fake#follow=fake-vocab-folder&vocab=1")
+    expect(pg.locator("#notice")).to_have_text("Following fake-vocab-folder.")
     vocab = pg.locator('.source[data-source="drive:fake-vocab-folder"]')
     expect(vocab).to_contain_text("vocabulary")
     pg.evaluate("() => window.troveNet.own().flush()")

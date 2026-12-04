@@ -2,6 +2,13 @@
 
 ## 2026-12-04
 
+- Voting no longer needs a login: logged out, votes stay in this browser and move into your trove when you log in.
+- Opening a follow link follows that trove at once, no Follow click.  The follows page shows your own follow link with a Copy button.  The follow box also takes a Google Drive folder URL (`drive.google.com/drive/folders/<id>`), which works for unencrypted troves.
+- The footer stays at the bottom of the window and holds the follows and help links (moved out of the header).
+- Thumbnails fit the card's height instead of stretching it: a card with an image is as tall as one without.
+
+---
+
 - Your own links (added or saved) have ✏️ and 🗑️ again.  ✏️ edits the title, tags, notes and thumbnail in place on the card, and saves only the fields you changed; clearing a field removes it.  🗑️ deletes your copy of the link, after a confirmation; anyone else who has the link keeps it.
 - Edits travel like any other change: people who follow you see them, applied in the order they were made.  A link keeps the date it was first added.
 - Compaction merges a link's edits into one record.  A deleted link disappears from your Drive at the next compaction, along with its delete, unless it was added in an earlier year (then the delete stays).

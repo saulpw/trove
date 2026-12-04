@@ -75,12 +75,12 @@ header { flex-wrap: wrap; gap: 0.5rem; }
 .submit-page a { color: #0066cc; font-size: 16px; }
 
 @media (max-width: 600px) {
-  body { margin: 1rem auto; }
+  body { margin: 1rem auto 0; min-height: calc(100vh - 1rem); }
   header h1 { font-size: 1.5em; }
   #filter-bar { justify-content: flex-start; gap: 0.5rem; }
   #search-input { width: 100%; box-sizing: border-box; }
   .card-thumb { width: 72px; }
-  footer { flex-direction: column; gap: 0.5rem; }
+  footer { flex-wrap: wrap; gap: 0.25rem 1rem; }
 }
 
 #alias-panel .modal-panel { width: 460px; max-height: calc(100vh - 120px); overflow-y: auto; }
@@ -99,3 +99,6 @@ header { flex-wrap: wrap; gap: 0.5rem; }
 
 .import-form { display: flex; flex-direction: column; gap: 0.6rem; max-width: 40rem; }
 .import-form textarea { font-family: monospace; font-size: var(--text-sm); }
+
+#my-follow { margin: 1rem 0; }
+#my-follow label { display: block; color: var(--color-text-muted); font-size: var(--text-md); margin-bottom: 0.3rem; }

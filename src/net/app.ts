@@ -74,13 +74,14 @@ function withSite(list: FollowList): FollowList {
   };
 }
 
-/** Logged out: this browser's follows, plus the owner's own folder read like any other source. */
+/** Logged out: this browser's follows and votes, plus the owner's own folder read like any other source. */
 const loggedOut: FollowList = withSite({
   follows: () => {
     const t = rememberedOwn();
     return t ? [...local.follows(), { target: t }] : local.follows();
   },
   subscribe: fn => local.subscribe(fn),
+  records: () => local.records(),
 });
 
 /** Nicknames for "via" lines; logged out, the owner's own folder reads as "you". */
@@ -94,6 +95,7 @@ function viaNames(): Map<string, string> {
 const filters = (): string[] => tagFiltersFromPath(appPath(location.pathname));
 const onFollowsPage = (): boolean => appPath(location.pathname) === `/${FOLLOWS_PATH}`;
 const href = (path: string): string => `${BASE}${path || '/'}${location.search}`;
+const appBase = (): string => `${location.origin}${BASE}/`;
 
 function navigateTo(path: string): void {
   showingHidden = false;
@@ -141,9 +143,9 @@ function renderLinks(): void {
   $('link-count').innerHTML = `${n} link${n === 1 ? '' : 's'}${toggle ? ` (<a href="#" data-act="hidden">${toggle}</a>)` : ''}`;
 }
 
+/** Logged out, votes wait in this browser until login. */
 function vote(el: HTMLElement, dir: 1 | -1): void {
-  const o = needOwn('vote');
-  if (!o) return;
+  const o = own ?? local;
   const url = el.closest<HTMLElement>('.link')!.dataset.url!;
   const tags = voteTags(filters());
   const v = nextVote(myVotes(folded, url, tags), dir);
@@ -259,6 +261,10 @@ function renderFollows(): void {
     </li>`;
   });
   $('source-list').innerHTML = rows.join('') || '<li class="empty">Not following anyone yet.</li>';
+  const mine = own ? null : rememberedOwn();
+  const link = own ? own.followLink(appBase()) : mine ? formatFollow(mine, appBase()) : '';
+  $('my-follow').hidden = !link;
+  $<HTMLInputElement>('my-follow-link').value = link;
   $('demo-follows').hidden = !fake;
   renderBackup();
   $('site-follow').hidden = fake;
@@ -291,13 +297,21 @@ function startRename(row: HTMLElement, source: string): void {
   input.focus();
 }
 
-function followInput(raw: string): void {
+/** -> what happened, for the notice */
+function followRaw(raw: string): string {
   const t = parseFollow(raw);
-  if (!t) { say('That is not a follow link or an http(s) URL.'); return; }
-  if (own && t.kind === 'drive' && t.folderId === own.account.folderId) { say('That is your own trove.'); return; }
+  if (!t) return 'That is not a follow link, a Drive folder, or an http(s) URL.';
+  const mine = own?.target ?? rememberedOwn();
+  if (mine && sourceId(mine) === sourceId(t)) return 'That is your own trove.';
+  if (follows.follows().some(f => formatFollow(f.target, '') === formatFollow(t, ''))) return 'Already following.';
   follows.follow(t);
-  $<HTMLInputElement>('follow-input').value = '';
-  say('');
+  return `Following ${sourceLabel(sourceId(t), follows.names())}.`;
+}
+
+function followInput(raw: string): void {
+  const msg = followRaw(raw);
+  if (msg.startsWith('Following')) $<HTMLInputElement>('follow-input').value = '';
+  say(msg);
   renderFollows();
 }
 
@@ -370,7 +384,7 @@ function render(): void {
 function renderShare(): void {
   const o = own;
   if (!o) return;
-  $<HTMLInputElement>('share-link').value = o.followLink(`${location.origin}${BASE}/`);
+  $<HTMLInputElement>('share-link').value = o.followLink(appBase());
   $<HTMLInputElement>('share-encrypt').checked = o.encrypted;
   $('share-rotate').hidden = true;
   $('share-status').textContent = '';
@@ -390,21 +404,22 @@ async function rotate(): Promise<void> {
   }
 }
 
+async function copy(input: HTMLInputElement, report: (msg: string) => void): Promise<void> {
+  try {
+    await navigator.clipboard.writeText(input.value);
+    report('Copied.');
+  } catch {
+    input.select();
+    report('');
+  }
+}
+
 function initShare(): void {
   const panel = $('share-panel');
   $('share-btn').addEventListener('click', e => { e.preventDefault(); renderShare(); panel.hidden = false; });
   $('share-close').addEventListener('click', () => { panel.hidden = true; });
   panel.addEventListener('click', e => { if (e.target === panel) panel.hidden = true; });
-  $('share-copy').addEventListener('click', async () => {
-    const input = $<HTMLInputElement>('share-link');
-    try {
-      await navigator.clipboard.writeText(input.value);
-      $('share-status').textContent = 'Copied.';
-    } catch {
-      input.select();
-      $('share-status').textContent = '';
-    }
-  });
+  $('share-copy').addEventListener('click', () => { void copy($<HTMLInputElement>('share-link'), msg => { $('share-status').textContent = msg; }); });
   $('share-encrypt').addEventListener('change', () => {
     $('share-rotate').hidden = $<HTMLInputElement>('share-encrypt').checked === own?.encrypted;
   });
@@ -541,15 +556,12 @@ function initChannel(): void {
   };
 }
 
-/** A `#follow=` link opened in the app: prefill the follow form. */
+/** A `#follow=` link opened in the app follows at once; logged out, the follow moves into the own trove at login. */
 function takeFollowFragment(): void {
   if (!location.hash.includes('follow=')) return;
-  const t = parseFollow(location.hash);
+  const raw = location.hash;
   history.replaceState(null, '', href(`/${FOLLOWS_PATH}`));
-  if (t) {
-    $<HTMLInputElement>('follow-input').value = formatFollow(t, `${location.origin}${BASE}/`);
-    if (follows.follows().some(f => f.source === sourceId(t))) say('Already following.');
-  }
+  say(followRaw(raw));
 }
 
 function resetDemo(): void {
@@ -606,10 +618,10 @@ function wire(): void {
   $('follow-form').addEventListener('submit', e => { e.preventDefault(); followInput($<HTMLInputElement>('follow-input').value); });
   $('follows-view').addEventListener('click', onFollowsClick);
   $('site-follow').addEventListener('click', () => followInput(`${location.origin}/trove.jsonl`));
-  $('site-vocab').addEventListener('click', () => followInput(formatFollow({ kind: 'url', url: `${location.origin}${BASE}/${VOCAB_PATH}`, vocab: true }, '')));
+  $('site-vocab').addEventListener('click', () => followInput(formatFollow({ kind: 'url', url: `${appBase()}${VOCAB_PATH}`, vocab: true }, '')));
   $('demo-follows').innerHTML = `Demo sources: ${DEMO_FOLLOWS.map(f => {
     const t = parseFollow(f)!;
-    return `<a href="#" data-act="demo" data-link="${esc(formatFollow(t, `${location.origin}${BASE}/`))}">${esc(sourceLabel(sourceId(t)))}</a>`;
+    return `<a href="#" data-act="demo" data-link="${esc(formatFollow(t, appBase()))}">${esc(sourceLabel(sourceId(t)))}</a>`;
   }).join(' ')}`;
   const onClick = (id: string, fn: () => void) => $(id).addEventListener('click', e => { e.preventDefault(); fn(); });
   onClick('connect-btn', () => { if (!connecting) void (own ? upload(false) : connect(true)); });
@@ -624,6 +636,7 @@ function wire(): void {
   $('demo-reset').hidden = !fake;
   $('demo-reset').addEventListener('click', e => { e.preventDefault(); resetDemo(); });
   initShare();
+  $('my-follow-copy').addEventListener('click', () => { void copy($<HTMLInputElement>('my-follow-link'), say); });
 }
 
 async function main(): Promise<void> {
@@ -651,7 +664,6 @@ async function main(): Promise<void> {
     if (onFollowsPage()) renderFollows();
     renderBanner();
   });
-  takeFollowFragment();
   await engine.use(loggedOut);
   await engine.start();
   // the site linkset changes with each deploy: list it on every load, not on the hourly schedule
@@ -659,6 +671,7 @@ async function main(): Promise<void> {
   initChannel();
   window.addEventListener('storage', e => { if (e.key === BUDGET_KEY) engine.resume(); });
   if (fake || google.user) await connect(false);
+  takeFollowFragment();
   render();
   (window as unknown as { troveNet: unknown }).troveNet = fake ? { backend, engine, own: () => own } : undefined;
 }

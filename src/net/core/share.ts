@@ -14,7 +14,11 @@ function httpUrl(s: string): string | null {
   }
 }
 
+const DRIVE_FOLDER_RE = /^https:\/\/drive\.google\.com\/(?:drive\/(?:u\/\d+\/)?folders\/|open\?id=)([A-Za-z0-9_-]{10,128})(?:[/?&#]|$)/;
+
 function fromValue(value: string): FollowTarget | null {
+  const drive = DRIVE_FOLDER_RE.exec(value);
+  if (drive) return { kind: 'drive', folderId: drive[1] };
   if (/^https?:/i.test(value)) {
     const url = httpUrl(value);
     return url ? { kind: 'url', url } : null;
@@ -34,7 +38,7 @@ function followParam(fragment: string): string | null {
 
 const withVocab = (t: FollowTarget | null, vocab: boolean): FollowTarget | null => (t && vocab ? { ...t, vocab: true } : t);
 
-/** Accepts an app link, a `#follow=` fragment, a bare `<folderId>[.<key>]`, or a plain http(s) URL. */
+/** Accepts an app link, a `#follow=` fragment, a bare `<folderId>[.<key>]`, a Drive folder URL, or a plain http(s) URL. */
 export function parseFollow(input: string): FollowTarget | null {
   const s = input.trim();
   const hash = s.indexOf('#');
