@@ -26,10 +26,9 @@ header { flex-wrap: wrap; gap: 0.5rem; }
 #progress { display: flex; align-items: center; gap: 0.75rem; margin-bottom: 0.75rem; font-size: var(--text-md); color: var(--color-text-muted); }
 #progress-bar { width: 12rem; height: 0.6rem; accent-color: var(--net-accent); }
 
-.card-rating .net-act { cursor: pointer; font-size: 0.8em; color: var(--color-text-faint); line-height: 1; padding: 0.1rem; }
-.card-rating .net-act:hover { color: var(--net-accent); }
-.card-rating .vote-up.on { color: var(--color-love); }
-.card-rating .vote-down.on { color: #333; }
+.card-rating .net-act { cursor: pointer; font-size: 0.8em; line-height: 1; padding: 0.1rem; filter: grayscale(1); opacity: 0.35; transition: opacity 0.15s, filter 0.15s; }
+.card-rating .net-act:hover { opacity: 0.8; }
+.card-rating .net-act.on { filter: none; opacity: 1; }
 .card-rating .rating-value.zero { visibility: visible; color: var(--color-text-faint); }
 .tag-scores { color: var(--color-text-light); font-size: var(--text-sm); }
 .card-bottom .net-act[data-act="save"] {

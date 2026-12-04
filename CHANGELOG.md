@@ -2,6 +2,10 @@
 
 ## 2026-12-03
 
+- Votes are 👍/👎 instead of ▲/▼; your own vote shows in colour.  Help describes votes as they work now (a toggle, summed over you and who you follow) rather than the old +1 counter.
+
+---
+
 - The site's own links refresh on every page load; before, a browser that had seen them kept the old copy for up to an hour after a deploy.
 - goodlinks for Firefox shows the Firefox logo as its thumbnail (a Chromium logo is ready for the Chrome link).
 

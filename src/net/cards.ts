@@ -43,9 +43,9 @@ export function renderNetCards(links: readonly NetLink[], o: CardOptions): strin
       <div class="link${l.gone ? ' gone' : ''}" data-url="${esc(l.url)}"${tags.length ? ` data-tags="${esc(tags.join(' '))}"` : ''}>
         <div class="card-body">
           <div class="card-rating">
-            ${act('up', '▲', 'Upvote', `vote-up${up ? ' on' : ''}`)}
+            ${act('up', '👍', 'Thumbs up', `vote-up${up ? ' on' : ''}`)}
             <span class="rating-value ${score > 0 ? 'positive' : score < 0 ? 'negative' : 'zero'}">${score}</span>
-            ${act('down', '▼', 'Downvote', `vote-down${down ? ' on' : ''}`)}
+            ${act('down', '👎', 'Thumbs down', `vote-down${down ? ' on' : ''}`)}
           </div>
           <div class="card-left">
             <div class="title-row"><span class="title">${esc(l.title || l.url)}</span>${l.gone ? ` <span class="gone-mark">${GONE[l.gone]}</span>` : ''}</div>
