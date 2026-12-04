@@ -1,0 +1,66 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="strict-origin-when-cross-origin">
+<title>Drive probe</title>
+<style>
+body { font: 14px/1.4 system-ui, sans-serif; margin: 16px; background: #fff; color: #111; }
+fieldset { margin: 0 0 12px; border: 1px solid #999; }
+label { display: inline-block; margin: 4px 12px 4px 0; }
+input[type=text], input[type=password] { width: 28em; max-width: 100%; }
+input[type=number] { width: 6em; }
+button { margin: 4px 6px 4px 0; }
+#status { font-weight: bold; margin: 8px 0; }
+#summary td, #summary th, #log td, #log th { padding: 2px 6px; border-bottom: 1px solid #ddd; text-align: left; white-space: nowrap; }
+#log { font: 12px/1.3 ui-monospace, monospace; border-collapse: collapse; }
+.ok { background: #dfd; } .mismatch, .interstitial { background: #ffd; }
+.blocked, .cors, .http { background: #fdd; }
+.wrap { overflow-x: auto; }
+</style>
+</head>
+<body>
+<h1>Drive download probe</h1>
+<p>Lists a public Drive folder by API key and downloads every file by key, by
+the usercontent host, and by paced key reads.  Runbook:
+<code>.meta/spikes/dtrove-probe.md</code>.</p>
+
+<fieldset>
+  <legend>Source</legend>
+  <label>Folder ID <input id="folder" type="text" autocomplete="off"></label><br>
+  <label>API key <input id="key" type="password" autocomplete="off"></label><br>
+  <label>Fixture manifest.json <input id="manifest" type="file" accept="application/json,.json"></label>
+  <label>List page size <input id="pagesize" type="number" min="1" max="1000" value="100"></label>
+  <button id="list">List folder</button>
+</fieldset>
+
+<fieldset>
+  <legend>Run</legend>
+  <label>Delay between requests, burst (s) <input id="burstdelay" type="number" min="0" step="0.1" value="0"></label>
+  <label>Paced interval (s) <input id="paceinterval" type="number" min="1" value="20"></label>
+  <label>Max files per burst <input id="max" type="number" min="1" value="300"></label>
+  <label>Max files paced <input id="pacedmax" type="number" min="1" value="60"></label>
+  <label>Stop after consecutive failures <input id="stopafter" type="number" min="1" value="3"></label>
+  <label>Recovery watch interval (min) <input id="watchinterval" type="number" min="1" value="5"></label><br>
+  <button id="run-all">Run all in order</button>
+  <button id="run-key">Key burst (alt=media)</button>
+  <button id="run-uc">Usercontent burst</button>
+  <button id="run-paced">Key paced</button>
+  <button id="run-watch">Watch key recovery</button>
+  <button id="stop">Stop</button>
+  <button id="save">Download results JSON</button>
+  <button id="clear">Clear log</button>
+</fieldset>
+
+<div id="status">Idle.</div>
+<div class="wrap"><table id="summary"><thead><tr>
+  <th>run</th><th>mode</th><th>started</th><th>requests</th><th>ok</th><th>first failure #</th><th>first failure s</th><th>outcomes</th>
+</tr></thead><tbody></tbody></table></div>
+<h2>Requests</h2>
+<div class="wrap"><table id="log"><thead><tr>
+  <th>#</th><th>run</th><th>mode</th><th>time</th><th>ms</th><th>file</th><th>status</th><th>type</th><th>bytes</th><th>sha256</th><th>outcome</th><th>note</th>
+</tr></thead><tbody></tbody></table></div>
+<script src="probe.js"></script>
+</body>
+</html>

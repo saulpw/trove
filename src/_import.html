@@ -1,0 +1,26 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>import - trove</title>
+  <link rel="stylesheet" href="/style.css">
+  <link rel="stylesheet" href="/net.css">
+</head>
+<body>
+  <header>
+    <h1><a href="/" data-site>trove</a> <span class="breadcrumb-sep">/</span> import</h1>
+  </header>
+  <form id="import-form" class="import-form">
+    <input id="import-file" type="file" accept=".jsonl,.json,.txt">
+    <textarea id="import-text" rows="8" placeholder="trove.jsonl"></textarea>
+    <div><button type="submit">Import</button> <a id="login" href="#" hidden>login</a></div>
+    <div id="status" role="status"></div>
+  </form>
+  <footer>
+    <div>a <a href="https://saul.pw">saul.pw</a> project | <a href="/llms.txt">llms.txt</a> | <a href="/_privacy">privacy policy</a></div>
+  </footer>
+  <script src="/sitename.js"></script>
+  <script src="/import.js"></script>
+</body>
+</html>

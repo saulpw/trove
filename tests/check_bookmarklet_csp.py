@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-"""Headless check: the bookmarklet's new-tab fallback escapes archive.org's
+"""Headless check: the bookmarklet's submit popup escapes archive.org's
 wombat.js window.open rewriting.
 
 Loads a real Wayback Machine page, then:
   1. control: calls the page's window.open (wombat-hijacked) -> the URL is
      rewritten with a web.archive.org/web/<ts>/ prefix (proves wombat is active).
-  2. fix: replicates the blob-popup fallback from src/bookmarklet.ts -> a blob:
+  2. fix: replicates the blob popup from src/bookmarklet.ts -> a blob:
      document (no wombat, runs our own meta-refresh) navigates itself to live
      trove, unrewritten.
 
@@ -36,7 +36,7 @@ SUBMIT_URL = "https://trove.saul.pw/submit?url=test&u=x&p=y"
 
 OPEN_VIA_PAGE = f"() => window.open({SUBMIT_URL!r}, '_blank')"
 
-# Verbatim mechanism from src/bookmarklet.ts fallback branch.
+# Verbatim mechanism from src/bookmarklet.ts submit handler.
 OPEN_VIA_BLOB = f"""() => {{
   const esc = {SUBMIT_URL!r}.replace(/&/g, '&amp;').replace(/"/g, '&quot;');
   const blobUrl = URL.createObjectURL(new Blob(

@@ -1,0 +1,16 @@
+{
+  "addons": {
+    "trove@goodlinks.pw": {
+      "updates": [
+        {
+          "version": "0.3",
+          "update_link": "https://goodlinks.pw/ext/trove-0.3.xpi"
+        },
+        {
+          "version": "0.4",
+          "update_link": "https://goodlinks.pw/ext/trove-0.4.xpi"
+        }
+      ]
+    }
+  }
+}

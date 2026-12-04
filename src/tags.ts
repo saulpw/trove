@@ -1,8 +1,33 @@
 // Tag sidebar, tag menus, and tag editing operations
 
-import { isSignedIn, getCredentials } from './auth';
-import { getCurrentPageTags, currentPath, parseTags, submitToBackend, navigateTo, getRatings, getTagDescriptions, getAllTagNames, esc } from './frontend';
+import { parseTags } from './links';
+import { esc } from './render';
 import { initAutocomplete } from './autocomplete';
+
+/** What the tag UI needs from the page that hosts it. */
+export interface TagHost {
+  pageTags(): string[];
+  navigateTo(path: string): void;
+  ratings(): Record<string, number>;
+  descriptions(): Record<string, string>;
+  tagNames(): string[];
+  canEdit(): boolean;
+  user(): string;
+  submit(fields: Record<string, string>): void;
+  /** extra tag-menu items (HTML) after the filter options */
+  menuExtras?(tag: string): string;
+}
+
+let host: TagHost = {
+  pageTags: () => [], navigateTo: () => {}, ratings: () => ({}), descriptions: () => ({}),
+  tagNames: () => [], canEdit: () => false, user: () => '', submit: () => {},
+};
+
+export function setTagHost(h: TagHost): void { host = h; }
+
+const getCurrentPageTags = (): string[] => host.pageTags();
+const currentPath = (): string => { const t = host.pageTags(); return t.length ? '/' + t.join('/') : ''; };
+const navigateTo = (path: string): void => host.navigateTo(path);
 
 // A user tag starts with a non-alphanumeric char followed by a username
 export function isUserTag(tag: string): boolean {
@@ -20,10 +45,10 @@ function renderTagMenu(tag: string, opts?: { sidebar?: boolean }): string {
   const path = currentPath();
   const pathDisplay = esc(path.slice(1));
   const t = esc(tag);
-  const editOpt = opts?.sidebar && isSignedIn() ? `<span class="edit-tag-trigger" data-tag="${t}">✎ edit</span>` : '';
+  const editOpt = opts?.sidebar && host.canEdit() ? `<span class="edit-tag-trigger" data-tag="${t}">✎ edit</span>` : '';
   const addLabel = pathDisplay ? `${pathDisplay}/${t}` : t;
   const excludeLabel = pathDisplay ? `${pathDisplay}/-${t}` : `-${t}`;
-  return `<span data-href="${esc(path)}/${t}">${addLabel}</span><span data-href="${esc(path)}/-${t}">${excludeLabel}</span>${editOpt}`;
+  return `<span data-href="${esc(path)}/${t}">${addLabel}</span><span data-href="${esc(path)}/-${t}">${excludeLabel}</span>${editOpt}${host.menuExtras?.(tag) ?? ''}`;
 }
 
 export function renderTag(t: string): string {
@@ -57,7 +82,7 @@ export function renderTagSidebar(links: Array<{ url: string; tags?: string }>, p
     return;
   }
   sidebar.style.display = '';
-  const ratings = getRatings();
+  const ratings = host.ratings();
   let favsCount = 0, peevesCount = 0;
   links.forEach(link => {
     const r = ratings[link.url] || 0;
@@ -66,7 +91,7 @@ export function renderTagSidebar(links: Array<{ url: string; tags?: string }>, p
   });
   const pseudoTags = (favsCount > 0 ? `<span class="sidebar-tag sidebar-pseudo" data-tag="_favs"><span class="tag">\u2665</span> <span class="sidebar-count">(${favsCount})</span></span>` : '')
     + (peevesCount > 0 ? `<span class="sidebar-tag sidebar-pseudo" data-tag="_peeves"><span class="tag">\u2660</span> <span class="sidebar-count">(${peevesCount})</span></span>` : '');
-  const descs = getTagDescriptions();
+  const descs = host.descriptions();
   sidebar.innerHTML = pseudoTags + sorted.map(([tag, count]) => {
     const desc = descs[tag];
     const titleAttr = desc ? ` title="${esc(desc)}"` : '';
@@ -206,7 +231,7 @@ export function handleAddTagClick(event: Event, btn: HTMLElement): void {
 
   btn.style.display = 'none';
   btn.parentNode!.insertBefore(wrapper, btn);
-  initAutocomplete(input, dropdown, () => getAllTagNames());
+  initAutocomplete(input, dropdown, () => host.tagNames());
   input.focus();
 }
 
@@ -220,8 +245,7 @@ function restoreAddButton(input: HTMLInputElement, btn: HTMLElement): void {
 
 async function submitTagsForLink(url: string, tags: string, linkEl: HTMLElement, input: HTMLInputElement, btn: HTMLElement): Promise<void> {
   const tagsEl = linkEl.querySelector('.tags')!;
-  const creds = getCredentials();
-  const currentUser = creds?.username || '';
+  const currentUser = host.user();
   const existingTags = (linkEl.dataset.tags || '').split(' ').filter(t => t);
   const newTags = tags.split(' ').filter(t => {
     if (!t || existingTags.includes(t)) return false;
@@ -236,7 +260,7 @@ async function submitTagsForLink(url: string, tags: string, linkEl: HTMLElement,
 
   restoreAddButton(input, btn);
   if (newTags.length > 0) {
-    submitToBackend({ action: 'add_tag', url, tags: newTags.join(' ') });
+    host.submit({ action: 'add_tag', url, tags: newTags.join(' ') });
   }
 }
 
@@ -257,7 +281,7 @@ function renameTagGlobally(tagName: string, newTags: string[]): void {
   });
   renderTagSidebar(visibleLinks, pageTags);
   if (affectedUrls.length > 0) {
-    submitToBackend({ action: 'rename_tag', remove_tag: tagName, add_tags: newTags.join(' '), urls: affectedUrls.join(' ') });
+    host.submit({ action: 'rename_tag', remove_tag: tagName, add_tags: newTags.join(' '), urls: affectedUrls.join(' ') });
   }
 }
 
@@ -265,7 +289,7 @@ function handleEditSidebarTag(tagName: string): void {
   const overlay = document.getElementById('edit-tag-overlay')!;
   const nameInput = document.getElementById('edit-tag-name') as HTMLInputElement;
   const descInput = document.getElementById('edit-tag-desc') as HTMLTextAreaElement;
-  const descs = getTagDescriptions();
+  const descs = host.descriptions();
 
   nameInput.value = tagName;
   descInput.value = descs[tagName] || '';
@@ -282,7 +306,7 @@ function handleEditSidebarTag(tagName: string): void {
       const effectiveTag = newName || tagName;
       if (newDesc) descs[effectiveTag] = newDesc;
       else delete descs[effectiveTag];
-      submitToBackend({ action: 'set_tag_desc', tag: effectiveTag, description: newDesc });
+      host.submit({ action: 'set_tag_desc', tag: effectiveTag, description: newDesc });
     }
 
     if (newName && newName !== tagName) {

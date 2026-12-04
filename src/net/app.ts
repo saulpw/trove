@@ -1,0 +1,594 @@
+import bookmarkletCode from '../../_build/bookmarklet-code.txt';
+import { filterLinksByTime, searchLinks, sortLinks, splitByRating, tagFiltersFromPath } from '../filter';
+import { esc } from '../render';
+import { applySiteName, siteName } from '../sitename';
+import { handleAddTagClick, initSidebarTagMenu, initTagMenu, renderTagSidebar, setTagHost } from '../tags';
+import { Cache, deleteStore, idbStore, memoryStore, requestPersist } from './backend/cache';
+import { DEMO_FOLLOWS, DEMO_STORAGE_KEY, reloadDemo, type FakeBackend } from './backend/fake';
+import { createBackend, isFake } from './backend/index';
+import { BUDGET_KEY } from './backend/rate';
+import { BackendError, type Backend } from './backend/types';
+import { connectArchive, initArchive, renderBackup, viewLinks } from './archive-ui';
+import { fold, type Folded } from './core/fold';
+import { formatFollow, parseFollow, sourceId, type FollowTarget } from './core/share';
+import { initAliasPanel } from './alias-panel';
+import { renderNetCards } from './cards';
+import { FOLLOWS_KEY, handOver, LocalFollows, NAMES_KEY, withVocab, type Follows } from './follows';
+import {
+  BASE, FOLLOWS_PATH, SITE_LINKS, VOCAB_PATH, appPath, expandFor, myVotes, nextVote, progress, ratingsOf, ratingsToVotes, saveFields,
+  sourceLabel, sourceLine, tagNames, tagsInUse, voteTags, type NetLink,
+} from './model';
+import { NAME_MAX, OwnTrove, ROTATION_CHECK_MS, type OwnOptions } from './own';
+import { idbQueue, queueDb } from './queue';
+import { CHANNEL, forgetAccount, IMPORTED_KEY, OWN_KEY, rememberedUser, rememberTags, storage } from './session';
+import { SELF, SyncEngine, type FollowList, type SyncStatus } from './sync';
+
+const RATINGS_KEY = 'trove_ratings';
+const FIREFOX_EXTENSION = '/ext/trove.xpi';
+const CHROME_EXTENSION = '';
+const FAKE_DB = 'trove-net-fake';
+const SIGNED_OUT = 'signed-out';
+
+const $ = <T extends HTMLElement = HTMLElement>(id: string): T => document.getElementById(id) as T;
+
+const kv = storage(location.search);
+const fake = isFake(location.search);
+let backend: Backend;
+let engine: SyncEngine;
+const local = new LocalFollows(kv);
+let follows: Follows = local;
+let own: OwnTrove | null = null;
+let folded: Folded = fold([]);
+let status: SyncStatus = { sources: [], queued: 0, downloading: 0, blockedUntil: 0, notice: null };
+let shown: NetLink[] = [];
+let names: string[] = [];
+let showingHidden = false;
+let ownError = '';
+let aliasUi: ReturnType<typeof initAliasPanel>;
+let channel: BroadcastChannel | null = null;
+let ownOpts: OwnOptions = {};
+let uploading = false;
+let connecting = false;
+
+/** The owner's folder from an earlier login, if any. */
+function rememberedOwn(): FollowTarget | null {
+  try { return parseFollow(kv?.getItem(OWN_KEY) ?? ''); } catch { return null; }
+}
+
+function rememberOwn(o: OwnTrove): void {
+  const link = formatFollow(o.target, '');
+  try { if (kv?.getItem(OWN_KEY) !== link) kv?.setItem(OWN_KEY, link); } catch { /* storage blocked */ }
+}
+
+const siteLinks: FollowTarget = { kind: 'url', url: `${location.origin}/${SITE_LINKS}` };
+
+/** Every visitor follows the site's own linkset first (not on the fake backend, which has no web). */
+function withSite(list: FollowList): FollowList {
+  return {
+    follows: () => (fake ? list.follows() : [{ target: siteLinks }, ...list.follows()]),
+    subscribe: fn => list.subscribe(fn),
+    ...(list.records ? { records: () => list.records!() } : {}),
+  };
+}
+
+/** Logged out: this browser's follows, plus the owner's own folder read like any other source. */
+const loggedOut: FollowList = withSite({
+  follows: () => {
+    const t = rememberedOwn();
+    return t ? [...local.follows(), { target: t }] : local.follows();
+  },
+  subscribe: fn => local.subscribe(fn),
+});
+
+/** Nicknames for "via" lines; logged out, the owner's own folder reads as "you". */
+function viaNames(): Map<string, string> {
+  const names = new Map(follows.names());
+  const t = own ? null : rememberedOwn();
+  if (t) names.set(sourceId(t), 'you');
+  return names;
+}
+
+const filters = (): string[] => tagFiltersFromPath(appPath(location.pathname));
+const onFollowsPage = (): boolean => appPath(location.pathname) === `/${FOLLOWS_PATH}`;
+const href = (path: string): string => `${BASE}${path || '/'}${location.search}`;
+
+function navigateTo(path: string): void {
+  showingHidden = false;
+  history.pushState(null, '', href(path));
+  render();
+}
+
+function say(msg: string): void {
+  ownError = msg;
+  renderBanner();
+}
+
+function needOwn(what: string): OwnTrove | null {
+  if (!own) say(`Login to ${what}.`);
+  return own;
+}
+
+function renderLinks(): void {
+  const tagFilter = filters();
+  const tags = voteTags(tagFilter);
+  const crumbs = [`<a href="${esc(href(''))}" data-nav="">${esc(siteName())}</a>`];
+  tagFilter.forEach((t, i) => crumbs.push(`<a href="${esc(href('/' + tagFilter.slice(0, i + 1).join('/')))}" data-nav="/${esc(tagFilter.slice(0, i + 1).join('/'))}">${esc(t)}</a>`));
+  document.querySelector('h1')!.innerHTML = crumbs.join(' <span class="breadcrumb-sep">/</span> ');
+  document.title = tagFilter.length ? `${tagFilter.join('/')} - ${siteName()}` : siteName();
+
+  const all = viewLinks(folded, tagFilter, { expand: expandFor(folded, follows.follows()), names: viaNames() });
+  names = tagNames(all);
+  const period = $<HTMLSelectElement>('time-filter-select').value;
+  const matched = searchLinks(filterLinksByTime(all, period), $<HTMLInputElement>('search-input').value);
+  const { visible, hidden } = splitByRating(matched, ratingsOf(folded, matched, tags));
+  const list = showingHidden ? hidden : visible;
+  const sortBy = $<HTMLSelectElement>('sort-select').value;
+  shown = sortBy === 'score' ? list : sortLinks(list, sortBy);
+
+  const box = $('links');
+  if (!shown.length) {
+    box.innerHTML = `<div class="empty">${showingHidden ? 'No hidden links.' : 'No links.'}</div>`;
+  } else {
+    box.innerHTML = renderNetCards(shown, { votes: url => myVotes(folded, url, tags), signedIn: !!own });
+  }
+  renderTagSidebar(list, tagFilter);
+  const n = shown.length;
+  const toggle = showingHidden ? 'show visible' : hidden.length ? `${hidden.length} hidden` : '';
+  $('link-count').innerHTML = `${n} link${n === 1 ? '' : 's'}${toggle ? ` (<a href="#" data-act="hidden">${toggle}</a>)` : ''}`;
+}
+
+function vote(el: HTMLElement, dir: 1 | -1): void {
+  const o = needOwn('vote');
+  if (!o) return;
+  const url = el.closest<HTMLElement>('.link')!.dataset.url!;
+  const tags = voteTags(filters());
+  const v = nextVote(myVotes(folded, url, tags), dir);
+  const title = shown.find(l => l.url === url)?.copyTitle;
+  for (const t of tags) o.vote(url, t, v, title);
+}
+
+function save(el: HTMLElement): void {
+  const o = needOwn('save links');
+  if (!o) return;
+  const l = shown.find(x => x.url === el.closest<HTMLElement>('.link')!.dataset.url);
+  const f = l && saveFields(l);
+  if (f) o.save(f);
+}
+
+function onLinksClick(e: Event): void {
+  const el = (e.target as HTMLElement).closest<HTMLElement>('[data-act]');
+  if (!el) return;
+  e.preventDefault();
+  e.stopPropagation();
+  switch (el.dataset.act) {
+    case 'up': vote(el, 1); break;
+    case 'down': vote(el, -1); break;
+    case 'save': save(el); break;
+    case 'addtag': handleAddTagClick(e, el); break;
+  }
+}
+
+function renderFollows(): void {
+  if (document.activeElement?.classList.contains('rename-input')) return;
+  document.querySelector('h1')!.innerHTML = `<a href="${esc(href(''))}" data-nav="">${esc(siteName())}</a> <span class="breadcrumb-sep">/</span> follows`;
+  document.title = `follows - ${siteName()}`;
+  const now = Date.now();
+  const byId = new Map(status.sources.map(s => [s.id, s]));
+  const names = follows.names();
+  const rows = follows.follows().map(({ source, target }) => {
+    const s = byId.get(source);
+    const kind = (target.kind === 'url' ? 'web' : target.key ? 'Drive, encrypted' : 'Drive') + (target.vocab ? ', vocabulary' : '');
+    const err = s?.lastError ? `<div class="source-error">${esc(s.lastError.message)}</div>` : '';
+    const nick = names.get(source);
+    return `<li class="source" data-source="${esc(source)}">
+      <div class="source-head"><strong class="source-name" data-act="rename" title="rename">${esc(sourceLabel(source, names))}</strong>${nick ? ` <span class="source-kind">${esc(sourceLabel(source))}</span>` : ''} <span class="source-kind">${kind}</span></div>
+      <div class="source-line">${s ? esc(sourceLine(s, now)) : 'waiting…'}</div>${err}
+      <div class="source-acts"><button data-act="check">check now</button> <button data-act="rename">rename</button> <button data-act="vocab">${target.vocab ? 'stop applying its aliases' : 'apply its aliases'}</button> <button data-act="unfollow">unfollow</button></div>
+    </li>`;
+  });
+  $('source-list').innerHTML = rows.join('') || '<li class="empty">Not following anyone yet.</li>';
+  $('demo-follows').hidden = !fake;
+  renderBackup();
+  $('site-follow').hidden = fake;
+  $('site-vocab').hidden = fake;
+}
+
+/** Inline rename: Enter saves (empty clears the nickname), Escape or leaving cancels. */
+function startRename(row: HTMLElement, source: string): void {
+  const head = row.querySelector<HTMLElement>('.source-name')!;
+  const input = document.createElement('input');
+  input.className = 'rename-input';
+  input.maxLength = NAME_MAX;
+  input.value = follows.names().get(source) ?? '';
+  input.placeholder = sourceLabel(source);
+  head.replaceWith(input);
+  let finished = false;
+  const done = (save: boolean) => {
+    if (finished) return;
+    finished = true;
+    if (save) {
+      try { follows.rename(source, input.value); say(''); } catch (e) { say((e as Error).message); }
+    }
+    input.remove();
+    renderFollows();
+  };
+  input.addEventListener('keydown', e => {
+    if (e.key === 'Enter') { e.preventDefault(); done(true); } else if (e.key === 'Escape') done(false);
+  });
+  input.addEventListener('blur', () => done(false));
+  input.focus();
+}
+
+function followInput(raw: string): void {
+  const t = parseFollow(raw);
+  if (!t) { say('That is not a follow link or an http(s) URL.'); return; }
+  if (own && t.kind === 'drive' && t.folderId === own.account.folderId) { say('That is your own trove.'); return; }
+  follows.follow(t);
+  $<HTMLInputElement>('follow-input').value = '';
+  say('');
+  renderFollows();
+}
+
+function onFollowsClick(e: Event): void {
+  const el = (e.target as HTMLElement).closest<HTMLElement>('[data-act]');
+  if (!el) return;
+  const id = el.closest<HTMLElement>('[data-source]')?.dataset.source;
+  const f = follows.follows().find(x => x.source === id);
+  if (el.dataset.act === 'check' && id) void engine.checkNow(id);
+  else if (el.dataset.act === 'unfollow' && f) follows.unfollow(f.target);
+  else if (el.dataset.act === 'rename' && f) startRename(el.closest<HTMLElement>('.source')!, f.source);
+  else if (el.dataset.act === 'vocab' && f) follows.follow(withVocab(f.target, !f.target.vocab));
+  else if (el.dataset.act === 'demo') $<HTMLInputElement>('follow-input').value = el.dataset.link!;
+  else return;
+  e.preventDefault();
+}
+
+function renderBanner(): void {
+  const msgs: string[] = [];
+  if (status.notice) {
+    const min = Math.max(1, Math.ceil((status.blockedUntil - Date.now()) / 60_000));
+    msgs.push(`${status.notice}; retrying in ${min} min.`);
+  }
+  if (own?.stalled) {
+    const n = own.pending();
+    msgs.push(n ? `Login expired; ${n} unsaved.` : 'Login expired.');
+  }
+  if (ownError) msgs.push(ownError);
+  $('notice').textContent = msgs.join('  ');
+  $('notice').hidden = !msgs.length;
+  const p = progress(status);
+  $('progress').hidden = !p;
+  if (p) {
+    const bar = $<HTMLProgressElement>('progress-bar');
+    bar.max = Math.max(1, p.files);
+    bar.value = p.have;
+    $('progress-label').textContent = p.label;
+  }
+}
+
+function renderHeader(): void {
+  if (own) rememberOwn(own);
+  $('connect-btn').hidden = !backend?.owner || (!!own && !own.stalled);
+  $('connect-btn').textContent = connecting ? 'logging in…' : 'login';
+  $('share-btn').hidden = !own;
+  $('account').hidden = !own;
+  $('signout-btn').hidden = !own;
+  $('account').textContent = own?.account.email ?? '';
+  renderPending();
+}
+
+function renderPending(): void {
+  const btn = $('pending-btn');
+  const n = own?.pending() ?? 0;
+  btn.hidden = !uploading && !n;
+  btn.textContent = uploading ? 'uploading…' : `${n} unsent`;
+  btn.setAttribute('aria-busy', String(uploading));
+}
+
+function render(): void {
+  const page = onFollowsPage();
+  $('follows-view').hidden = !page;
+  $('content-wrapper').hidden = page;
+  if (page) renderFollows(); else renderLinks();
+  renderHeader();
+  renderBanner();
+  aliasUi.render();
+}
+
+function renderShare(): void {
+  const o = own;
+  if (!o) return;
+  $<HTMLInputElement>('share-link').value = o.followLink(`${location.origin}${BASE}/`);
+  $<HTMLInputElement>('share-encrypt').checked = o.encrypted;
+  $('share-rotate').hidden = true;
+  $('share-status').textContent = '';
+}
+
+async function rotate(): Promise<void> {
+  const o = needOwn('publish');
+  if (!o) return;
+  const encrypt = $<HTMLInputElement>('share-encrypt').checked;
+  $('share-status').textContent = 'Moving…';
+  try {
+    await o.rotate(encrypt);
+    renderShare();
+    $('share-status').textContent = 'Moved.';
+  } catch (e) {
+    $('share-status').textContent = (e as Error).message;
+  }
+}
+
+function initShare(): void {
+  const panel = $('share-panel');
+  $('share-btn').addEventListener('click', e => { e.preventDefault(); renderShare(); panel.hidden = false; });
+  $('share-close').addEventListener('click', () => { panel.hidden = true; });
+  panel.addEventListener('click', e => { if (e.target === panel) panel.hidden = true; });
+  $('share-copy').addEventListener('click', async () => {
+    const input = $<HTMLInputElement>('share-link');
+    try {
+      await navigator.clipboard.writeText(input.value);
+      $('share-status').textContent = 'Copied.';
+    } catch {
+      input.select();
+      $('share-status').textContent = '';
+    }
+  });
+  $('share-encrypt').addEventListener('change', () => {
+    $('share-rotate').hidden = $<HTMLInputElement>('share-encrypt').checked === own?.encrypted;
+  });
+  $('share-rotate-go').addEventListener('click', () => { void rotate(); });
+}
+
+function importRatings(o: OwnTrove): void {
+  try {
+    if (kv?.getItem(IMPORTED_KEY)) return;
+    const voted = new Set(o.records().flatMap(r => (r.type === 'vote' && r.tag === '' ? [r.url] : [])));
+    for (const { url, v } of ratingsToVotes(kv?.getItem(RATINGS_KEY) ?? null)) if (!voted.has(url)) o.vote(url, '', v);
+    kv?.setItem(IMPORTED_KEY, '1');
+  } catch (e) {
+    console.error('ratings import:', e);
+  }
+}
+
+async function connect(interactive: boolean): Promise<void> {
+  const owner = backend.owner;
+  if (!owner || own) return;
+  const saveFailed = (e: unknown) => {
+    if (own?.stalled) render();
+    else say(`Save failed, retrying: ${(e as Error).message}`);
+  };
+  let o: OwnTrove;
+  connecting = interactive;
+  renderHeader();
+  try {
+    o = await OwnTrove.open(owner, interactive, { ...ownOpts, onError: saveFailed, onPending: renderPending });
+  } catch (e) {
+    connecting = false;
+    if (interactive) {
+      const be = e as BackendError;
+      say(be.code === 'sharing_refused' ? 'This Google account cannot share files by link.' : `Login failed: ${be.message}`);
+    }
+    render();
+    return;
+  }
+  own = o;
+  connecting = false;
+  rememberOwn(o);
+  renderHeader();
+  say('');
+  if (await handOver(engine, local, o)) await o.flush().catch(saveFailed);
+  await connectArchive(owner, o);
+  follows = o;
+  await engine.use(withSite(o));
+  importRatings(o);
+  render();
+}
+
+/** Stalled, the sign-in popup comes first, inside the click; then what waited goes out, and with `consolidate` each space compacts to one snapshot. */
+async function upload(consolidate: boolean): Promise<void> {
+  const o = own;
+  if (!o || !backend.owner || uploading) return;
+  const stalled = o.stalled;
+  uploading = true;
+  renderPending();
+  try {
+    if (stalled) await backend.owner.reconnect();
+    await o.flush();
+    if (consolidate) await o.compact();
+    say('');
+  } catch (e) {
+    say(`${stalled ? 'Login failed' : 'Upload failed'}: ${(e as Error).message}`);
+  }
+  uploading = false;
+  render();
+  refreshOwn();
+}
+
+/** Pending writes go out first, or are discarded only once confirmed; then the account, its cache and queue, and the page state go. */
+async function signOut(): Promise<void> {
+  const o = own;
+  if (!o) return;
+  try {
+    await o.flush();
+  } catch (e) {
+    const n = o.pending();
+    const why = `${n} unsaved: ${(e as Error).message}`;
+    if (!confirm(`${why}\n\nLog out and discard?`)) {
+      say(why);
+      return;
+    }
+  }
+  engine.stop();
+  backend.signOut?.();
+  forgetAccount(kv);
+  channel?.postMessage(SIGNED_OUT);
+  await deleteStore(fake ? FAKE_DB : undefined).catch(e => console.error('cache delete:', e));
+  await deleteStore(queueDb(fake)).catch(e => console.error('queue delete:', e));
+  location.href = href('');
+}
+
+/** The browser's extension install link, if it has one; other browsers get the bookmarklet. */
+function extensionHref(): string {
+  const ua = navigator.userAgent;
+  if (/Firefox\//.test(ua)) return FIREFOX_EXTENSION;
+  if (/Chrome\//.test(ua)) return CHROME_EXTENSION;
+  return '';
+}
+
+function bookmarkletHref(): string {
+  const submit = `${location.origin}/_submit${fake ? '?backend=fake' : ''}`;
+  return `javascript:void((function(){var __TROVE_SUBMIT__=${JSON.stringify(submit)},__TROVE_URL__=location.href,__TROVE_TITLE__=document.title,__TROVE_SEL__=(window.getSelection()||"").toString();${bookmarkletCode}})())`;
+}
+
+/** Own state changes on other devices (follows, a rotation) only show up on a re-read; stalled, it waits for Reconnect. */
+function refreshOwn(): void {
+  if (own?.stalled) return;
+  own?.refresh().catch(e => {
+    if (own?.stalled) render();
+    else console.error('refresh:', e);
+  });
+}
+
+/** Another tab signed out: this tab's last writes go out while the token still works, then a reload starts it signed out. */
+async function signedOutElsewhere(): Promise<void> {
+  const o = own;
+  if (!o) return;
+  own = null;
+  engine.stop();
+  if (o.pending()) await o.flush().catch(e => console.error('flush:', e));
+  location.reload();
+}
+
+function initChannel(): void {
+  if (typeof BroadcastChannel === 'undefined') return;
+  channel = new BroadcastChannel(CHANNEL);
+  channel.onmessage = e => {
+    if (fake && kv) reloadDemo(backend as FakeBackend, kv);
+    if (e.data === SIGNED_OUT) void signedOutElsewhere();
+    else refreshOwn();
+  };
+}
+
+/** A `#follow=` link opened in the app: prefill the follow form. */
+function takeFollowFragment(): void {
+  if (!location.hash.includes('follow=')) return;
+  const t = parseFollow(location.hash);
+  history.replaceState(null, '', href(`/${FOLLOWS_PATH}`));
+  if (t) {
+    $<HTMLInputElement>('follow-input').value = formatFollow(t, `${location.origin}${BASE}/`);
+    if (follows.follows().some(f => f.source === sourceId(t))) say('Already following.');
+  }
+}
+
+function resetDemo(): void {
+  try { kv?.setItem(DEMO_STORAGE_KEY, 'null'); kv?.setItem(IMPORTED_KEY, ''); kv?.setItem(FOLLOWS_KEY, '[]'); kv?.setItem(NAMES_KEY, '{}'); } catch { /* ignore */ }
+  indexedDB.deleteDatabase(FAKE_DB);
+  indexedDB.deleteDatabase(queueDb(true));
+  location.href = href('');
+}
+
+function wire(): void {
+  applySiteName();
+  aliasUi = initAliasPanel({ folded: () => folded, own: () => own, follows: () => follows, tagNames: () => names });
+  setTagHost({
+    menuExtras: tag => aliasUi.menuItem(tag),
+    pageTags: filters,
+    navigateTo,
+    ratings: () => ({}),
+    descriptions: () => ({}),
+    tagNames: () => names,
+    canEdit: () => false,
+    user: () => '',
+    submit: fields => {
+      const o = needOwn('tag links');
+      if (!o || fields.action !== 'add_tag') return;
+      const title = shown.find(l => l.url === fields.url)?.copyTitle;
+      for (const t of fields.tags.split(' ').filter(Boolean)) o.vote(fields.url, t, 1, title);
+    },
+  });
+  initTagMenu();
+  initSidebarTagMenu();
+  $('links').addEventListener('click', onLinksClick);
+  $('links').addEventListener('error', e => {
+    if (e.target instanceof HTMLImageElement) e.target.closest('.card-thumb')?.remove();
+  }, true);
+  $('link-count').addEventListener('click', e => {
+    if (!(e.target as HTMLElement).closest('[data-act="hidden"]')) return;
+    e.preventDefault();
+    showingHidden = !showingHidden;
+    render();
+  });
+  document.addEventListener('click', e => {
+    const a = (e.target as HTMLElement).closest<HTMLAnchorElement>('a[data-nav]');
+    const m = e as MouseEvent;
+    if (!a || m.button !== 0 || m.metaKey || m.ctrlKey) return;
+    e.preventDefault();
+    navigateTo(a.dataset.nav!);
+  });
+  window.addEventListener('popstate', () => { showingHidden = false; render(); });
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState !== 'hidden') refreshOwn(); });
+  window.addEventListener('pagehide', () => own?.beacon());
+  setInterval(refreshOwn, ROTATION_CHECK_MS);
+  $('search-input').addEventListener('input', render);
+  for (const id of ['sort-select', 'time-filter-select']) $(id).addEventListener('change', render);
+  $('follow-form').addEventListener('submit', e => { e.preventDefault(); followInput($<HTMLInputElement>('follow-input').value); });
+  $('follows-view').addEventListener('click', onFollowsClick);
+  $('site-follow').addEventListener('click', () => followInput(`${location.origin}/trove.jsonl`));
+  $('site-vocab').addEventListener('click', () => followInput(formatFollow({ kind: 'url', url: `${location.origin}${BASE}/${VOCAB_PATH}`, vocab: true }, '')));
+  $('demo-follows').innerHTML = `Demo sources: ${DEMO_FOLLOWS.map(f => {
+    const t = parseFollow(f)!;
+    return `<a href="#" data-act="demo" data-link="${esc(formatFollow(t, `${location.origin}${BASE}/`))}">${esc(sourceLabel(sourceId(t)))}</a>`;
+  }).join(' ')}`;
+  const onClick = (id: string, fn: () => void) => $(id).addEventListener('click', e => { e.preventDefault(); fn(); });
+  onClick('connect-btn', () => { if (!connecting) void (own ? upload(false) : connect(true)); });
+  onClick('signout-btn', () => { void signOut(); });
+  onClick('pending-btn', () => { void upload(true); });
+  $<HTMLAnchorElement>('bookmarklet').href = bookmarkletHref();
+  const ext = extensionHref();
+  if (ext) $<HTMLAnchorElement>('get-extension').href = ext;
+  $('get-extension').hidden = !ext;
+  $('get-bookmarklet').hidden = !!ext;
+  onClick('bookmarklet', () => {});
+  $('demo-reset').hidden = !fake;
+  $('demo-reset').addEventListener('click', e => { e.preventDefault(); resetDemo(); });
+  initShare();
+}
+
+async function main(): Promise<void> {
+  wire();
+  const google = rememberedUser(kv);
+  backend = await createBackend(location.search, google, kv);
+  if (backend.owner) backend.warm?.();
+  const store = await idbStore(fake ? FAKE_DB : undefined).catch(() => memoryStore());
+  ownOpts = {
+    storage: kv,
+    queue: await idbQueue(queueDb(fake)).catch(() => undefined),
+    idleMs: fake ? Number(new URLSearchParams(location.search).get('idle')) || undefined : undefined,
+  };
+  void requestPersist();
+  engine = new SyncEngine({ backend, cache: new Cache(store) });
+  initArchive({ engine, own: () => own, render });
+  engine.subscribe(e => {
+    if (e.type === 'fold') {
+      folded = e.folded;
+      rememberTags(kv, tagsInUse(folded));
+      render();
+      return;
+    }
+    status = e.status;
+    if (onFollowsPage()) renderFollows();
+    renderBanner();
+  });
+  takeFollowFragment();
+  await engine.use(loggedOut);
+  await engine.start();
+  // the site linkset changes with each deploy: list it on every load, not on the hourly schedule
+  if (!fake) void engine.checkNow(sourceId(siteLinks)).catch(() => {});
+  initChannel();
+  window.addEventListener('storage', e => { if (e.key === BUDGET_KEY) engine.resume(); });
+  if (fake || google.user) await connect(false);
+  render();
+  (window as unknown as { troveNet: unknown }).troveNet = fake ? { backend, engine, own: () => own } : undefined;
+}
+
+void main();

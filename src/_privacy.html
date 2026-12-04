@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>privacy - trove</title>
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <header>
+    <h1><a href="/" data-site>trove</a> <span class="breadcrumb-sep">/</span> privacy</h1>
+  </header>
+
+  <div class="help-page">
+    <div class="help-content">
+      <h2>Privacy policy</h2>
+
+      <p><span data-site="cap">Trove</span> keeps your links in your own Google Drive.  This site never receives them.  There are no ads, no analytics, no tracking cookies, and no third-party scripts beyond Google's sign-in library.</p>
+
+      <h3>Google sign-in</h3>
+      <p>Logging in uses Google's sign-in and asks for your email address and two Drive permissions:</p>
+      <ul>
+        <li><strong>drive.file</strong>: only the files <span data-site>trove</span> creates, in a <code>trove</code> folder.  <span data-site="cap">Trove</span> can't see the rest of your Drive.</li>
+        <li><strong>drive.appdata</strong>: a hidden app-data folder for your follows and settings.</li>
+      </ul>
+      <p>The access token stays in your browser (or the extension) and is sent only to Google.  <span data-site="cap">Trove</span>'s use of information received from Google APIs adheres to the <a href="https://developers.google.com/terms/api-services-user-data-policy">Google API Services User Data Policy</a>, including the Limited Use requirements.</p>
+
+      <h3>What is public</h3>
+      <p>Your links, with their titles, tags, notes and votes, are published in <code>trove/published</code>, shared "anyone with the link".  Anyone you give your follow link to can read them, and Google shows them your email address as the folder's owner.  Following someone shows you theirs.  Your follows and settings stay private in the app-data folder.</p>
+
+      <h3>What stays in your browser</h3>
+      <p>Your account email, your trove's folder link, a cache of what your follows publish, and changes not yet saved to Drive are kept in this browser's storage.  Logging out clears them.</p>
+
+      <h3>Browser extension</h3>
+      <p>The extension reads the current page's address, title and selected text only when you open its panel, and saves them to your Drive.  On goodlinks.pw it reads the site's stored tag list and account email, for tag suggestions and sign-in.  It sends nothing to anyone but Google.</p>
+
+      <h3>What is logged</h3>
+      <p>The site is hosted on Netlify, which keeps standard server logs (IP addresses, requested pages) per <a href="https://www.netlify.com/privacy/">Netlify's privacy policy</a>.  Google's handling of your Drive is covered by <a href="https://policies.google.com/privacy">Google's privacy policy</a>.</p>
+
+      <h3>Contact</h3>
+      <p>Questions: <a href="https://saul.pw">saul.pw</a>.</p>
+    </div>
+  </div>
+
+  <footer>
+    <div>a <a href="https://saul.pw">saul.pw</a> project | <a href="/_privacy">privacy policy</a></div>
+  </footer>
+  <script src="/sitename.js"></script>
+</body>
+</html>

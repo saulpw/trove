@@ -1,6 +1,6 @@
 BUILDDIR := _build
 
-.PHONY: setup setup-worktrees serve add build typecheck test test-js test-csp dedup compact compact-fast extract-inbox import process-issues process-local fill-titles add-user remove-user list-users web-extract web-import pull-links push-links deploy-links tags create-build-hook normalize-tags autotag rewrite-amazon
+.PHONY: setup setup-worktrees serve add build typecheck test test-js test-csp test-net-ui test-real-drive dedup compact compact-fast extract-inbox import process-issues process-local fill-titles add-user remove-user list-users web-extract web-import pull-links push-links deploy-links tags create-build-hook normalize-tags autotag rewrite-amazon probe-fixture probe-run vocab extension test-extension extension-release extension-firefox-sign extension-chrome-zip extension-art
 
 COUNT ?= 1
 
@@ -49,15 +49,68 @@ tags: pull-links
 	mkdir -p ${BUILDDIR}
 	python3 scripts/generate_tags.py > ${BUILDDIR}/tags.jsonl
 
+VOCAB_SRC ?= TAGS.md
+VOCAB_OUT ?= ${BUILDDIR}/vocab/trove.jsonl.gz
+vocab:
+	npx esbuild scripts/build_vocab.ts --bundle --platform=node --format=cjs --log-level=warning | node - ${VOCAB_SRC} ${VOCAB_OUT} $$(git log -1 --format=%ct000 -- ${VOCAB_SRC} 2>/dev/null)
+
 # Build for Netlify deployment
-build: pull-links tags
+build: pull-links tags vocab
 	mkdir -p ${BUILDDIR}
 	npx esbuild src/bookmarklet.ts --bundle --minify --outfile=${BUILDDIR}/bookmarklet-code.txt
-	npx esbuild src/frontend.ts --bundle --loader:.txt=text --outfile=${BUILDDIR}/frontend.js
 	npx esbuild src/bookmarklet.ts --bundle --outfile=${BUILDDIR}/bookmarklet.js
-	cp src/help.html src/submit.html src/privacy.html src/style.css ${BUILDDIR}/
+	npx esbuild src/net/app.ts --bundle --loader:.txt=text --outfile=${BUILDDIR}/app.js
+	npx esbuild src/net/submit.ts --bundle --outfile=${BUILDDIR}/submit.js
+	npx esbuild src/sitename-page.ts --bundle --outfile=${BUILDDIR}/sitename.js
+	npx esbuild src/net/import.ts --bundle --outfile=${BUILDDIR}/import.js
+	cp src/_help.html src/_submit.html src/_privacy.html src/_import.html src/_site.jsonl src/llms.txt src/style.css src/net/net.css ${BUILDDIR}/
+	cp -r src/img ${BUILDDIR}/
 	sed 's/BUILD_TIMESTAMP/$(shell date +%s)/' src/index.html > ${BUILDDIR}/index.html
 	python3 scripts/dedup_trove.py .links/trove-log.jsonl ${BUILDDIR}/trove.jsonl
+	mkdir -p ${BUILDDIR}/ext && if [ -d extension/release ]; then cp -r extension/release/. ${BUILDDIR}/ext/; fi
+
+# Browser extension, unpacked: _build/extension-chrome and _build/extension-firefox
+extension:
+	for b in chrome firefox; do \
+		d=${BUILDDIR}/extension-$$b; mkdir -p $$d && \
+		npx esbuild extension/background.ts extension/content.ts extension/site.ts extension/options.ts --bundle --outdir=$$d --log-level=warning && \
+		cp extension/options.html extension/options.css extension/icon-*.png $$d/ && \
+		python3 scripts/extension_manifest.py $$b extension/manifest.json $$d/manifest.json || exit 1; \
+	done
+
+# Sign the Firefox build on AMO (unlisted) into extension/release/, and zip the Chrome Web Store build
+AMO_ENV ?= ${HOME}/git/trove/.meta/secrets/extension-stores-env
+EXT_VERSION = $(shell python3 -c 'import json; print(json.load(open("extension/manifest.json"))["version"])')
+extension-release: extension-firefox-sign extension-chrome-zip
+
+extension-firefox-sign: extension
+	python3 scripts/amo_sign.py ${AMO_ENV} ${BUILDDIR}/extension-firefox extension/release/trove-${EXT_VERSION}.xpi
+	python3 scripts/extension_updates.py extension/release
+
+extension-chrome-zip: extension
+	rm -f ${BUILDDIR}/trove-chrome-${EXT_VERSION}.zip
+	python3 scripts/extension_manifest.py chrome-store extension/manifest.json ${BUILDDIR}/extension-chrome/manifest.json
+	cd ${BUILDDIR}/extension-chrome && zip -qr ../trove-chrome-${EXT_VERSION}.zip .
+	python3 scripts/extension_manifest.py chrome extension/manifest.json ${BUILDDIR}/extension-chrome/manifest.json
+
+# Icons from extension/icon.svg, and the Web Store screenshot into .meta/tmp
+extension-art: build
+	${PLAYWRIGHT_PY} scripts/extension_art.py ${BUILDDIR} ${HOME}/git/trove/.meta/tmp/trove-store-screenshot.png
+
+test-extension: extension
+	${PLAYWRIGHT_PY} tests/check_extension.py ${BUILDDIR}/extension-chrome
+
+# Write the dtrove Drive probe fixture: make probe-fixture PROBE_FIXTURE=~/git/trove/.meta/tmp/dtrove-probe-fixture
+PROBE_FIXTURE ?= ${BUILDDIR}/probe-fixture
+probe-fixture:
+	python3 scripts/gen_probe_fixture.py ${PROBE_FIXTURE}
+
+# Run the dtrove Drive probe unattended in headless Chromium: make probe-run FOLDER=<drive folder id>
+probe-run: build
+	@test -n "${FOLDER}" || { echo "usage: make probe-run FOLDER=<drive folder id>"; exit 1; }
+	npx esbuild src/net/probe.ts --bundle --outfile=${BUILDDIR}/probe.js
+	cp src/net/probe.html ${BUILDDIR}/
+	${PLAYWRIGHT_PY} scripts/probe_run.py ${FOLDER}
 
 # Type check TypeScript (no output)
 typecheck:
@@ -75,10 +128,18 @@ test-js:
 	npx esbuild tests/js/*.test.ts --bundle --platform=node --format=cjs --loader:.txt=text --outdir=${BUILDDIR}/tests
 	node --test --test-reporter=spec ${BUILDDIR}/tests/*.test.js
 
-# Headless check: bookmarklet new-tab fallback escapes archive.org wombat.js (needs network)
+# Headless check: bookmarklet submit popup escapes archive.org wombat.js (needs network)
 PLAYWRIGHT_PY ?= ${HOME}/.venvs/claude/bin/python
 test-csp:
 	${PLAYWRIGHT_PY} tests/check_bookmarklet_csp.py
+
+test-net-ui: build
+	${PLAYWRIGHT_PY} tests/check_net_ui.py ${BUILDDIR} ${SHOTS}
+
+test-real-drive: build
+	npx esbuild tests/real/realdrive.ts --bundle --outfile=${BUILDDIR}/realdrive.js
+	cp tests/real/realdrive.html ${BUILDDIR}/
+	${PLAYWRIGHT_PY} tests/check_real_drive.py ${BUILDDIR}
 
 # Deduplicate trove-log.jsonl (standalone)
 dedup:
