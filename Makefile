@@ -63,8 +63,8 @@ build: pull-links tags vocab
 extension:
 	for b in chrome firefox; do \
 		d=${BUILDDIR}/extension-$$b; mkdir -p $$d && \
-		npx esbuild extension/background.ts extension/popup.ts --bundle --outdir=$$d --log-level=warning && \
-		cp extension/popup.html extension/popup.css $$d/ && \
+		npx esbuild extension/background.ts extension/content.ts extension/site.ts extension/options.ts --bundle --outdir=$$d --log-level=warning && \
+		cp extension/options.html extension/options.css $$d/ && \
 		python3 scripts/extension_manifest.py $$b extension/manifest.json $$d/manifest.json || exit 1; \
 	done
 

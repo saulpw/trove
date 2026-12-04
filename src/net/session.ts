@@ -1,7 +1,7 @@
 import type { GisDeps, GoogleUser } from './backend/google';
 import type { KV } from './own';
 
-const USER_KEY = 'trove-net-user';
+export const USER_KEY = 'trove-net-user';
 
 /** trove.saul.pw's ratings were imported as votes into the signed-in account. */
 export const IMPORTED_KEY = 'trove-net-ratings-imported';
@@ -35,7 +35,7 @@ export function rememberedUser(kv: KV | null): Pick<GisDeps, 'user' | 'onUser'> 
   };
 }
 
-const TAGS_KEY = 'trove-net-follow-tags';
+export const TAGS_KEY = 'trove-net-follow-tags';
 
 /** Tags the owner and their follows use, left by the app for the add popup's autocomplete. */
 export function rememberTags(kv: KV | null, tags: readonly string[]): void {

@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Headless check: Chromium loads the unpacked extension under its pinned ID,
-and the popup shows the redirect URI to register on the OAuth client.
+and the options page shows the redirect URI to register on the OAuth client.
+The background answers the panel's tag request, fed by the site sync message.
 
 usage: check_extension.py EXTENSION_DIR
 """
@@ -26,9 +27,14 @@ def main():
         page = ctx.new_page()
         errors = []
         page.on("pageerror", lambda e: errors.append(str(e)))
-        page.goto(f"chrome-extension://{ext_id}/popup.html")
+        page.goto(f"chrome-extension://{ext_id}/options.html")
         expect(page.locator("#redirect")).to_have_value(f"https://{PINNED_ID}.chromiumapp.org/")
         expect(page.locator("#who")).to_have_text("logged out")
+        send = "m => chrome.runtime.sendMessage(m)"
+        assert page.evaluate(send, {"type": "tags"}) == []
+        page.evaluate(send, {"type": "site", "tags": ["games", "retro"], "user": "me@example.com"})
+        assert sorted(page.evaluate(send, {"type": "tags"})) == ["games", "retro"]
+        assert worker.evaluate("typeof self.document") == "undefined"
         ctx.close()
     assert not errors, errors
     print("PASS")

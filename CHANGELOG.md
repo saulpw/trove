@@ -2,6 +2,10 @@
 
 ## 2026-12-03
 
+- The browser extension adds links.  Its toolbar button (or Alt+Shift+T) opens the same panel as the bookmarklet on the current page, and Add saves straight to your Drive from the extension, with no new window unless Google needs you to log in again.  Tag autocomplete uses your follows' tags, picked up whenever you open goodlinks.pw, plus tags you've added with the extension.  The login log, renew and Drive check moved to the extension's options page.  The bookmarklet and extension share one panel module.
+
+---
+
 - A browser extension for Chrome and Firefox, first stage: it logs in to Google Drive with the browser's identity API and renews the login silently every 50 minutes and at browser start, logging each try, so a day of use shows whether staying logged in works in each browser.  Its popup has login, renew silently and check Drive buttons, and shows the redirect URI to register on the OAuth client.  Adding links comes next.
 
 ---

@@ -160,7 +160,8 @@ Authorized redirect URIs:
 
 Chrome: chrome://extensions, Developer mode, Load unpacked.  Firefox:
 about:debugging, This Firefox, Load Temporary Add-on (gone after a restart until
-the add-on is signed).
+the add-on is signed).  The toolbar button or Alt+Shift+T opens the panel; the
+extension's options page has the login log and the redirect URI.
 
 ### Google Drive (decentralized trove)
 
