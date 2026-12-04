@@ -2,6 +2,10 @@
 
 ## 2026-12-03
 
+- Rewrote the privacy policy (`/_privacy`) for the Drive version: what Google sign-in asks for, what's public in your published folder, what stays in the browser, and what the extension reads.
+
+---
+
 - Help, privacy and the submit window move to `/_help`, `/_privacy` and `/_submit`, so tags named help, privacy or submit can be browsed.  Bookmarklets dragged before this need dragging again.
 
 ---
