@@ -2,7 +2,7 @@
 
 ## 2026-12-03
 
-- The extension's options page can import the site's links into your own Drive trove ("import trove.saul.pw links"), keeping each link's original date.  It reads goodlinks.pw's `trove.jsonl` (887 of 888 links; one has no `http(s)://`).  Running it again adds nothing already imported.
+- The extension's options page can import the site's links into your own Drive trove ("import trove.saul.pw links"), keeping each link's original date.  It reads goodlinks.pw's `trove.jsonl` (887 of 888 links; one has no `http(s)://`).  Running it again never shows a link twice: the records keep their IDs, though a run in a later session uploads them again until compaction folds them.
 
 ---
 
