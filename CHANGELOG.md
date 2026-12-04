@@ -2,6 +2,10 @@
 
 ## 2026-12-03
 
+- After you've logged in once, goodlinks.pw remembers your trove's folder and shows your links while logged out (or before the login finishes), read from the public folder and marked "via you".  Logging out forgets it.  The login link reads "logging in…" from the click until your trove has loaded, which can take a few seconds.
+
+---
+
 - The extension's options page can import the site's links into your own Drive trove ("import trove.saul.pw links"), keeping each link's original date.  It reads goodlinks.pw's `trove.jsonl` (887 of 888 links; one has no `http(s)://`).  Running it again never shows a link twice: the records keep their IDs, though a run in a later session uploads them again until compaction folds them.
 
 ---

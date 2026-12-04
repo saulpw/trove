@@ -352,7 +352,7 @@ def check(run):
     def reopen(url):
         pg.goto(url)
         expect(run.card(nethack)).to_be_visible(timeout=10000)
-        pg.wait_for_function("() => window.troveNet.own()")
+        pg.wait_for_function("() => window.troveNet?.own()")
 
     reopen(run.base + "/?backend=fake")
     before = run.own(votes)
@@ -426,6 +426,23 @@ def check(run):
     expect(pg.locator("#connect-btn")).to_be_hidden(timeout=10000)
     expect(count).to_be_hidden()
     expect(pg.locator("#notice")).to_be_hidden()
+
+    print("logged out after a login: the own folder shows read-only, as via you")
+    assert pg.evaluate("() => localStorage.getItem('trove-net-fake:trove-net-own')").startswith("#follow=")
+    signed_in = """s => {
+      const k = 'trove-net-fake:trove-net-fake';
+      const d = JSON.parse(localStorage.getItem(k));
+      d.owner.signedIn = s;
+      localStorage.setItem(k, JSON.stringify(d));
+    }"""
+    pg.evaluate(signed_in, False)
+    pg.goto(run.base + "/?backend=fake")
+    expect(pg.locator("#connect-btn")).to_have_text("login")
+    expect(run.card(run.base + "/help.html")).to_contain_text("via you", timeout=20000)
+    expect(pg.locator("#account")).to_be_hidden()
+    run.shot("19-logged-out-own")
+    pg.evaluate(signed_in, True)
+    reopen(run.base + "/?backend=fake")
 
     print("sign out: back to read-only, nothing of the account left on the page")
     pg.click('h1 a[data-nav=""]')

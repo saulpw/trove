@@ -37,6 +37,9 @@ export function rememberedUser(kv: KV | null): Pick<GisDeps, 'user' | 'onUser'> 
 
 export const TAGS_KEY = 'trove-net-follow-tags';
 
+/** The owner's own published folder, as a follow link: shown read-only while logged out. */
+export const OWN_KEY = 'trove-net-own';
+
 /** Tags the owner and their follows use, left by the app for the add popup's autocomplete. */
 export function rememberTags(kv: KV | null, tags: readonly string[]): void {
   try { kv?.setItem(TAGS_KEY, JSON.stringify(tags)); } catch { /* storage full or blocked */ }
@@ -53,7 +56,7 @@ export function rememberedTags(kv: KV | null): string[] {
 
 /** Sign-out: what belongs to the account goes; the device ID and the signed-out follows stay. */
 export function forgetAccount(kv: KV | null): void {
-  for (const k of [USER_KEY, IMPORTED_KEY, TAGS_KEY]) {
+  for (const k of [USER_KEY, IMPORTED_KEY, TAGS_KEY, OWN_KEY]) {
     try { kv?.setItem(k, ''); } catch { /* storage blocked */ }
   }
 }

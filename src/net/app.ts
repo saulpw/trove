@@ -9,7 +9,7 @@ import { BUDGET_KEY } from './backend/rate';
 import { BackendError, type Backend } from './backend/types';
 import { connectArchive, initArchive, renderBackup, viewLinks } from './archive-ui';
 import { fold, type Folded } from './core/fold';
-import { formatFollow, parseFollow, sourceId } from './core/share';
+import { formatFollow, parseFollow, sourceId, type FollowTarget } from './core/share';
 import { initAliasPanel } from './alias-panel';
 import { renderNetCards } from './cards';
 import { FOLLOWS_KEY, handOver, LocalFollows, NAMES_KEY, withVocab, type Follows } from './follows';
@@ -19,8 +19,8 @@ import {
 } from './model';
 import { NAME_MAX, OwnTrove, ROTATION_CHECK_MS, type OwnOptions } from './own';
 import { idbQueue, queueDb } from './queue';
-import { CHANNEL, forgetAccount, IMPORTED_KEY, rememberedUser, rememberTags, storage } from './session';
-import { SELF, SyncEngine, type SyncStatus } from './sync';
+import { CHANNEL, forgetAccount, IMPORTED_KEY, OWN_KEY, rememberedUser, rememberTags, storage } from './session';
+import { SELF, SyncEngine, type FollowList, type SyncStatus } from './sync';
 
 const RATINGS_KEY = 'trove_ratings';
 const FAKE_DB = 'trove-net-fake';
@@ -45,6 +45,34 @@ let aliasUi: ReturnType<typeof initAliasPanel>;
 let channel: BroadcastChannel | null = null;
 let ownOpts: OwnOptions = {};
 let uploading = false;
+let connecting = false;
+
+/** The owner's folder from an earlier login, if any. */
+function rememberedOwn(): FollowTarget | null {
+  try { return parseFollow(kv?.getItem(OWN_KEY) ?? ''); } catch { return null; }
+}
+
+function rememberOwn(o: OwnTrove): void {
+  const link = formatFollow(o.target, '');
+  try { if (kv?.getItem(OWN_KEY) !== link) kv?.setItem(OWN_KEY, link); } catch { /* storage blocked */ }
+}
+
+/** Logged out: this browser's follows, plus the owner's own folder read like any other source. */
+const loggedOut: FollowList = {
+  follows: () => {
+    const t = rememberedOwn();
+    return t ? [...local.follows(), { target: t }] : local.follows();
+  },
+  subscribe: fn => local.subscribe(fn),
+};
+
+/** Nicknames for "via" lines; logged out, the owner's own folder reads as "you". */
+function viaNames(): Map<string, string> {
+  const names = new Map(follows.names());
+  const t = own ? null : rememberedOwn();
+  if (t) names.set(sourceId(t), 'you');
+  return names;
+}
 
 const filters = (): string[] => tagFiltersFromPath(appPath(location.pathname));
 const onFollowsPage = (): boolean => appPath(location.pathname) === `/${FOLLOWS_PATH}`;
@@ -74,7 +102,7 @@ function renderLinks(): void {
   document.querySelector('h1')!.innerHTML = crumbs.join(' <span class="breadcrumb-sep">/</span> ');
   document.title = tagFilter.length ? `${tagFilter.join('/')} - trove` : 'trove';
 
-  const all = viewLinks(folded, tagFilter, { expand: expandFor(folded, follows.follows()), names: follows.names() });
+  const all = viewLinks(folded, tagFilter, { expand: expandFor(folded, follows.follows()), names: viaNames() });
   names = tagNames(all);
   const period = $<HTMLSelectElement>('time-filter-select').value;
   const matched = searchLinks(filterLinksByTime(all, period), $<HTMLInputElement>('search-input').value);
@@ -225,7 +253,9 @@ function renderBanner(): void {
 }
 
 function renderHeader(): void {
+  if (own) rememberOwn(own);
   $('connect-btn').hidden = !backend?.owner || (!!own && !own.stalled);
+  $('connect-btn').textContent = connecting ? 'logging in…' : 'login';
   $('share-btn').hidden = !own;
   $('account').hidden = !own;
   $('signout-btn').hidden = !own;
@@ -314,9 +344,12 @@ async function connect(interactive: boolean): Promise<void> {
     else say(`Save failed, retrying: ${(e as Error).message}`);
   };
   let o: OwnTrove;
+  connecting = interactive;
+  renderHeader();
   try {
     o = await OwnTrove.open(owner, interactive, { ...ownOpts, onError: saveFailed, onPending: renderPending });
   } catch (e) {
+    connecting = false;
     if (interactive) {
       const be = e as BackendError;
       say(be.code === 'sharing_refused' ? 'This Google account cannot share files by link.' : `Login failed: ${be.message}`);
@@ -325,6 +358,9 @@ async function connect(interactive: boolean): Promise<void> {
     return;
   }
   own = o;
+  connecting = false;
+  rememberOwn(o);
+  renderHeader();
   say('');
   if (await handOver(engine, local, o)) await o.flush().catch(saveFailed);
   await connectArchive(owner, o);
@@ -481,7 +517,7 @@ function wire(): void {
     return `<a href="#" data-act="demo" data-link="${esc(formatFollow(t, `${location.origin}${BASE}/`))}">${esc(sourceLabel(sourceId(t)))}</a>`;
   }).join(' ')}`;
   const onClick = (id: string, fn: () => void) => $(id).addEventListener('click', e => { e.preventDefault(); fn(); });
-  onClick('connect-btn', () => { void (own ? upload(false) : connect(true)); });
+  onClick('connect-btn', () => { if (!connecting) void (own ? upload(false) : connect(true)); });
   onClick('signout-btn', () => { void signOut(); });
   onClick('pending-btn', () => { void upload(true); });
   $<HTMLAnchorElement>('bookmarklet').href = bookmarkletHref();
@@ -517,7 +553,7 @@ async function main(): Promise<void> {
     renderBanner();
   });
   takeFollowFragment();
-  await engine.use(local);
+  await engine.use(loggedOut);
   await engine.start();
   initChannel();
   window.addEventListener('storage', e => { if (e.key === BUDGET_KEY) engine.resume(); });
