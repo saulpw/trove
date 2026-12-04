@@ -11,8 +11,8 @@ import { SELF } from './sync';
 
 export const BASE = '';
 
-/** Path that is the follows page rather than a tag filter. */
-export const FOLLOWS_PATH = '_follows';
+/** Path that is the settings page (profile and follows) rather than a tag filter. */
+export const SETTINGS_PATH = '_settings';
 
 /** This site's TAGS.md as an alias vocabulary. */
 export const VOCAB_PATH = 'vocab/trove.jsonl.gz';
@@ -41,7 +41,17 @@ export function appPath(pathname: string): string {
   return rest.replace(/\/index\.html$/, '').replace(/\/+$/, '');
 }
 
-/** Short name for a source in "via X": the owner's nickname for it, else one made from its ID. */
+/** source -> the name it publishes in its profile */
+export function profileNames(f: Folded): Map<string, string> {
+  const out = new Map<string, string>();
+  for (const [author, fields] of f.profiles) {
+    const name = fields.get('name')?.value;
+    if (name && author !== SELF) out.set(author, name);
+  }
+  return out;
+}
+
+/** Short name for a source in "via X": the owner's nickname for it, or the name it publishes, else one made from its ID. */
 export function sourceLabel(id: string, names?: ReadonlyMap<string, string>): string {
   if (id === SELF) return 'you';
   const nick = names?.get(id);

@@ -15,6 +15,7 @@
       <a id="get-extension" href="#" hidden>add to <span data-site>trove</span></a>
       <a id="aliases-btn" href="#">aliases</a>
       <a id="share-btn" href="#" hidden>share</a>
+      <a href="/_settings" data-nav="/_settings">settings</a>
       <span id="account" hidden></span>
       <a id="pending-btn" href="#" hidden></a>
       <a id="signout-btn" href="#" hidden>logout</a>
@@ -28,11 +29,14 @@
     <span id="progress-label"></span>
   </div>
 
-  <section id="follows-view" hidden>
-    <form id="follow-form">
+  <section id="settings-view" hidden>
+    <h2>Profile</h2>
+    <p id="profile-login" class="hint" hidden>Log in to set your name and get your follow link.</p>
+    <form id="name-form" hidden>
+      <label for="name-input">Name: shown as "via" on your links to people who follow you</label>
       <div class="follow-row">
-        <input id="follow-input" type="text" autocomplete="off" placeholder="follow link or trove.jsonl URL">
-        <button type="submit">Follow</button>
+        <input id="name-input" type="text" autocomplete="off" maxlength="40">
+        <button type="submit">Save</button>
       </div>
     </form>
     <div id="my-follow" hidden>
@@ -42,6 +46,13 @@
         <button id="my-follow-copy" type="button">Copy</button>
       </div>
     </div>
+    <h2>Follows</h2>
+    <form id="follow-form">
+      <div class="follow-row">
+        <input id="follow-input" type="text" autocomplete="off" placeholder="follow link or trove.jsonl URL">
+        <button type="submit">Follow</button>
+      </div>
+    </form>
     <p id="demo-follows" class="hint" hidden></p>
     <p><button id="site-follow" type="button" hidden>Follow this site's trove</button> <button id="site-vocab" type="button" hidden>Follow this site's tag vocabulary</button></p>
     <p id="backup"><span id="backup-status" class="hint"></span> <button id="backup-now" type="button" hidden>back up now</button></p>
@@ -118,9 +129,9 @@
   </div>
 
   <footer>
-    <div><a href="/_follows" data-nav="/_follows">follows</a> | <a href="/_help">help</a> | a <a href="https://saul.pw">saul.pw</a> project | <a href="/_privacy">privacy policy</a></div>
+    <div><a href="/_help">help</a> | a <a href="https://saul.pw">saul.pw</a> project | <a href="/_privacy">privacy policy</a></div>
     <div><a id="demo-reset" href="#" hidden>reset demo</a></div>
-    <div id="version">v0.51</div>
+    <div id="version">v0.52</div>
   </footer>
 
   <script src="/app.js?BUILD_TIMESTAMP"></script>

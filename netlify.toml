@@ -57,6 +57,11 @@
   status = 200
 
 [[redirects]]
+  from = "/_follows"
+  to = "/_settings"
+  status = 301
+
+[[redirects]]
   from = "/_plugin"
   to = "/goodlinks/plugin"
   status = 301

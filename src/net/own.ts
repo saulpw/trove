@@ -1,7 +1,7 @@
 import { CodecError, decodeOps, encodeOps, exportKey, generateKey, gunzip, gzip, importKey } from './core/codec';
 import {
   checkRecord, LIMITS, LimitError, newOpId, scanJsonl,
-  type AliasRec, type DeleteRec, type LinkRec, type MetaRec, type Rec, type SaveRec, type Vote, type VoteRec,
+  type AliasRec, type DeleteRec, type LinkRec, type MetaRec, type ProfileField, type ProfileRec, type Rec, type SaveRec, type Vote, type VoteRec,
 } from './core/records';
 import { compactPresence, type Presence } from './core/fold';
 import { formatFollow, parseFollow, sourceId, type FollowTarget } from './core/share';
@@ -125,6 +125,7 @@ export const recordKey = (r: Rec): string => {
     case 'vote': return `v ${r.url} ${r.tag}`;
     case 'alias': return `a ${r.from}`;
     case 'meta': return `m ${r.url}`;
+    case 'profile': return `p ${r.field}`;
   }
 };
 
@@ -658,6 +659,7 @@ export class OwnTrove {
   alias(from: string, to: string, v: Vote): AliasRec { return this.write<AliasRec>('alias', { from, to, v }); }
   deleteLink(url: string): DeleteRec { return this.write<DeleteRec>('delete', { url }); }
   meta(f: Fields<MetaRec>): MetaRec { return this.write<MetaRec>('meta', f); }
+  profile(field: ProfileField, value: string): ProfileRec { return this.write<ProfileRec>('profile', { field, value }); }
 
   private writePrivate(r: Omit<FollowRec, 'id' | 'ts'> | Omit<SettingRec, 'id' | 'ts'> | Omit<NameRec, 'id' | 'ts'>): void {
     const rec = checkPrivate({ ...r, id: newOpId(), ts: this.now() });

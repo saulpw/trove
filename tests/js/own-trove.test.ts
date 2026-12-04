@@ -5,6 +5,7 @@ import { fold, liveEntries } from '../../src/net/core/fold';
 import { BackendError } from '../../src/net/backend/types';
 import { troveToRecords } from '../../src/net/backend/plainurl';
 import { checkPrivate, compactRecords, deviceId, foldPrivate, NAME_MAX, type KV, type PrivRec } from '../../src/net/own';
+import { profileNames } from '../../src/net/model';
 import { account, device, followerView, memKV, urls } from './own-helpers';
 
 const PUB = { kind: 'drive', folderId: 'fake-published-folder' } as const;
@@ -221,6 +222,25 @@ test('nicknames are private records per source: latest wins, empty clears, other
   assert.deepEqual(await acct.b.listSource(PUB), [], 'nicknames are not published');
   const other = await device(acct);
   assert.deepEqual([...other.names()], [['drive:alice-folder-0001', 'Alice K']]);
+});
+
+test('the profile name is published: latest wins per field, compaction keeps only it, followers see it as the via label', async () => {
+  const acct = account();
+  const me = await device(acct);
+  me.profile('name', '  Saul   P ');
+  me.profile('name', 'Saul');
+  assert.throws(() => me.profile('name', 'x'.repeat(41)), /bad profile/);
+  assert.throws(() => me.profile('email' as never, 'x'), /bad profile/);
+  await me.flush();
+  const seen = [...(await followerView(acct.b, PUB)).values()];
+  assert.deepEqual(seen.map(r => r.type === 'profile' && r.value), ['Saul P', 'Saul']);
+  assert.deepEqual(compactRecords(seen).map(r => r.type === 'profile' && r.value), ['Saul']);
+  const f = fold([{ author: 'drive:fake-published-folder', source: 'drive:fake-published-folder', records: seen }]);
+  assert.deepEqual([...profileNames(f)], [['drive:fake-published-folder', 'Saul']]);
+  me.profile('name', '');
+  await me.flush();
+  const cleared = fold([{ author: 'drive:x', source: 'drive:x', records: [...(await followerView(acct.b, PUB)).values()] }]);
+  assert.deepEqual([...profileNames(cleared)], [], "'' clears the name");
 });
 
 test('nickname records: bad source ids, long or control-character names are dropped', () => {

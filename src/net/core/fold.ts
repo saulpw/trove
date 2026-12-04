@@ -1,4 +1,4 @@
-import type { AliasRec, DeleteRec, LinkRec, MetaRec, Rec, SaveRec, VoteRec } from './records';
+import type { AliasRec, DeleteRec, LinkRec, MetaRec, ProfileField, ProfileRec, Rec, SaveRec, VoteRec } from './records';
 
 /** Records read from one source.  `author` is who wrote them; one author may publish several sources. */
 export interface SourceOps { author: string; source: string; records: readonly Rec[] }
@@ -21,6 +21,8 @@ export interface Folded {
   aliases: Map<string, Map<string, AliasRec>>;
   /** url -> author -> latest meta */
   meta: Map<string, Map<string, MetaRec>>;
+  /** author -> field -> latest profile record */
+  profiles: Map<string, Map<ProfileField, ProfileRec>>;
   authors: Set<string>;
 }
 
@@ -111,7 +113,7 @@ export function fold(sources: readonly SourceOps[]): Folded {
     }
   }
 
-  const out: Folded = { entries: new Map(), votes: new Map(), aliases: new Map(), meta: new Map(), authors: new Set(byAuthor.keys()) };
+  const out: Folded = { entries: new Map(), votes: new Map(), aliases: new Map(), meta: new Map(), profiles: new Map(), authors: new Set(byAuthor.keys()) };
   const slots = new Map<string, Map<string, Slot>>();
 
   for (const [author, ops] of byAuthor) {
@@ -137,6 +139,9 @@ export function fold(sources: readonly SourceOps[]): Folded {
           break;
         case 'meta':
           putLatest(sub(out.meta, rec.url), author, rec);
+          break;
+        case 'profile':
+          putLatest(sub(out.profiles, author), rec.field, rec);
           break;
       }
     }

@@ -10,14 +10,14 @@ import { BUDGET_KEY } from './backend/rate';
 import { BackendError, type Backend } from './backend/types';
 import { connectArchive, initArchive, renderBackup, viewLinks } from './archive-ui';
 import { fold, type Folded } from './core/fold';
-import type { LinkRec, SaveRec } from './core/records';
+import { PROFILE_FIELDS, type LinkRec, type SaveRec } from './core/records';
 import { formatFollow, parseFollow, sourceId, type FollowTarget } from './core/share';
 import { initAliasPanel } from './alias-panel';
 import { renderNetCards } from './cards';
 import { FOLLOWS_KEY, handOver, LocalFollows, NAMES_KEY, withVocab, type Follows } from './follows';
 import {
-  BASE, FOLLOWS_PATH, SITE_LINKS, VOCAB_PATH, appPath, expandFor, myVotes, nextVote, progress, ratingsOf, ratingsToVotes, saveFields,
-  sourceLabel, sourceLine, tagNames, tagsInUse, voteTags, type NetLink,
+  BASE, SETTINGS_PATH, SITE_LINKS, VOCAB_PATH, appPath, expandFor, myVotes, nextVote, progress, ratingsOf, ratingsToVotes, saveFields,
+  profileNames, sourceLabel, sourceLine, tagNames, tagsInUse, voteTags, type NetLink,
 } from './model';
 import { NAME_MAX, OwnTrove, ROTATION_CHECK_MS, type OwnOptions } from './own';
 import { idbQueue, queueDb } from './queue';
@@ -84,16 +84,16 @@ const loggedOut: FollowList = withSite({
   records: () => local.records(),
 });
 
-/** Nicknames for "via" lines; logged out, the owner's own folder reads as "you". */
+/** Labels for sources: the owner's nicknames over the names sources publish; logged out, the owner's own folder reads as "you". */
 function viaNames(): Map<string, string> {
-  const names = new Map(follows.names());
+  const names = new Map([...profileNames(folded), ...follows.names()]);
   const t = own ? null : rememberedOwn();
   if (t) names.set(sourceId(t), 'you');
   return names;
 }
 
 const filters = (): string[] => tagFiltersFromPath(appPath(location.pathname));
-const onFollowsPage = (): boolean => appPath(location.pathname) === `/${FOLLOWS_PATH}`;
+const onSettingsPage = (): boolean => appPath(location.pathname) === `/${SETTINGS_PATH}`;
 const href = (path: string): string => `${BASE}${path || '/'}${location.search}`;
 const appBase = (): string => `${location.origin}${BASE}/`;
 
@@ -242,18 +242,19 @@ function onLinksClick(e: Event): void {
   }
 }
 
-function renderFollows(): void {
+function renderSettings(): void {
   if (document.activeElement?.classList.contains('rename-input')) return;
-  document.querySelector('h1')!.innerHTML = `<a href="${esc(href(''))}" data-nav="">${esc(siteName())}</a> <span class="breadcrumb-sep">/</span> follows`;
-  document.title = `follows - ${siteName()}`;
+  document.querySelector('h1')!.innerHTML = `<a href="${esc(href(''))}" data-nav="">${esc(siteName())}</a> <span class="breadcrumb-sep">/</span> settings`;
+  document.title = `settings - ${siteName()}`;
+  renderProfile();
   const now = Date.now();
   const byId = new Map(status.sources.map(s => [s.id, s]));
-  const names = follows.names();
+  const names = viaNames();
   const rows = follows.follows().map(({ source, target }) => {
     const s = byId.get(source);
     const kind = (target.kind === 'url' ? 'web' : target.key ? 'Drive, encrypted' : 'Drive') + (target.vocab ? ', vocabulary' : '');
     const err = s?.lastError ? `<div class="source-error">${esc(s.lastError.message)}</div>` : '';
-    const nick = names.get(source);
+    const nick = names.has(source);
     return `<li class="source" data-source="${esc(source)}">
       <div class="source-head"><strong class="source-name" data-act="rename" title="rename">${esc(sourceLabel(source, names))}</strong>${nick ? ` <span class="source-kind">${esc(sourceLabel(source))}</span>` : ''} <span class="source-kind">${kind}</span></div>
       <div class="source-line">${s ? esc(sourceLine(s, now)) : 'waiting…'}</div>${err}
@@ -261,14 +262,37 @@ function renderFollows(): void {
     </li>`;
   });
   $('source-list').innerHTML = rows.join('') || '<li class="empty">Not following anyone yet.</li>';
-  const mine = own ? null : rememberedOwn();
-  const link = own ? own.followLink(appBase()) : mine ? formatFollow(mine, appBase()) : '';
-  $('my-follow').hidden = !link;
-  $<HTMLInputElement>('my-follow-link').value = link;
   $('demo-follows').hidden = !fake;
   renderBackup();
   $('site-follow').hidden = fake;
   $('site-vocab').hidden = fake;
+}
+
+const ownName = (): string => folded.profiles.get(SELF)?.get('name')?.value ?? '';
+
+function renderProfile(): void {
+  const mine = own ? null : rememberedOwn();
+  const link = own ? own.followLink(appBase()) : mine ? formatFollow(mine, appBase()) : '';
+  $('my-follow').hidden = !link;
+  $<HTMLInputElement>('my-follow-link').value = link;
+  $('profile-login').hidden = !!own;
+  $('name-form').hidden = !own;
+  const input = $<HTMLInputElement>('name-input');
+  if (document.activeElement !== input) input.value = ownName();
+}
+
+function saveName(): void {
+  const o = needOwn('set your name');
+  const input = $<HTMLInputElement>('name-input');
+  const name = input.value.trim().replace(/\s+/g, ' ');
+  if (!o || name === ownName()) return;
+  try {
+    o.profile('name', name);
+    say('');
+  } catch {
+    say(`Names are up to ${PROFILE_FIELDS.name} characters.`);
+  }
+  input.blur();
 }
 
 /** Inline rename: Enter saves (empty clears the nickname), Escape or leaving cancels. */
@@ -288,7 +312,7 @@ function startRename(row: HTMLElement, source: string): void {
       try { follows.rename(source, input.value); say(''); } catch (e) { say((e as Error).message); }
     }
     input.remove();
-    renderFollows();
+    renderSettings();
   };
   input.addEventListener('keydown', e => {
     if (e.key === 'Enter') { e.preventDefault(); done(true); } else if (e.key === 'Escape') done(false);
@@ -312,10 +336,10 @@ function followInput(raw: string): void {
   const msg = followRaw(raw);
   if (msg.startsWith('Following')) $<HTMLInputElement>('follow-input').value = '';
   say(msg);
-  renderFollows();
+  renderSettings();
 }
 
-function onFollowsClick(e: Event): void {
+function onSettingsClick(e: Event): void {
   const el = (e.target as HTMLElement).closest<HTMLElement>('[data-act]');
   if (!el) return;
   const id = el.closest<HTMLElement>('[data-source]')?.dataset.source;
@@ -372,10 +396,10 @@ function renderPending(): void {
 }
 
 function render(): void {
-  const page = onFollowsPage();
-  $('follows-view').hidden = !page;
+  const page = onSettingsPage();
+  $('settings-view').hidden = !page;
   $('content-wrapper').hidden = page;
-  if (page) renderFollows(); else renderLinks();
+  if (page) renderSettings(); else renderLinks();
   renderHeader();
   renderBanner();
   aliasUi.render();
@@ -560,7 +584,7 @@ function initChannel(): void {
 function takeFollowFragment(): void {
   if (!location.hash.includes('follow=')) return;
   const raw = location.hash;
-  history.replaceState(null, '', href(`/${FOLLOWS_PATH}`));
+  history.replaceState(null, '', href(`/${SETTINGS_PATH}`));
   say(followRaw(raw));
 }
 
@@ -615,8 +639,9 @@ function wire(): void {
   setInterval(refreshOwn, ROTATION_CHECK_MS);
   $('search-input').addEventListener('input', render);
   for (const id of ['sort-select', 'time-filter-select']) $(id).addEventListener('change', render);
+  $('name-form').addEventListener('submit', e => { e.preventDefault(); saveName(); });
   $('follow-form').addEventListener('submit', e => { e.preventDefault(); followInput($<HTMLInputElement>('follow-input').value); });
-  $('follows-view').addEventListener('click', onFollowsClick);
+  $('settings-view').addEventListener('click', onSettingsClick);
   $('site-follow').addEventListener('click', () => followInput(`${location.origin}/trove.jsonl`));
   $('site-vocab').addEventListener('click', () => followInput(formatFollow({ kind: 'url', url: `${appBase()}${VOCAB_PATH}`, vocab: true }, '')));
   $('demo-follows').innerHTML = `Demo sources: ${DEMO_FOLLOWS.map(f => {
@@ -661,7 +686,7 @@ async function main(): Promise<void> {
       return;
     }
     status = e.status;
-    if (onFollowsPage()) renderFollows();
+    if (onSettingsPage()) renderSettings();
     renderBanner();
   });
   await engine.use(loggedOut);

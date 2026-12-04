@@ -21,9 +21,15 @@ export interface VoteRec extends Base { type: 'vote'; url: string; tag: string; 
 export interface AliasRec extends Base { type: 'alias'; from: string; to: string; v: Vote }
 export interface DeleteRec extends Base { type: 'delete'; url: string }
 export interface MetaRec extends Base { type: 'meta'; url: string; title?: string; desc?: string; thumb?: string }
+/** One field of the author's own profile; '' clears it. */
+export interface ProfileRec extends Base { type: 'profile'; field: ProfileField; value: string }
 
-export type Rec = LinkRec | SaveRec | VoteRec | AliasRec | DeleteRec | MetaRec;
+export type Rec = LinkRec | SaveRec | VoteRec | AliasRec | DeleteRec | MetaRec | ProfileRec;
 export type RecType = Rec['type'];
+
+/** field -> longest value */
+export const PROFILE_FIELDS = { name: 40 } as const;
+export type ProfileField = keyof typeof PROFILE_FIELDS;
 
 export const LIMITS = {
   id: 64,
@@ -198,6 +204,14 @@ export function checkRecord(raw: unknown, now = Date.now()): Checked {
       const thumb = optUrl(r.thumb);
       if (thumb) rec.thumb = thumb;
       return { ok: true, rec };
+    }
+    case 'profile': {
+      if (typeof r.field !== 'string' || !Object.prototype.hasOwnProperty.call(PROFILE_FIELDS, r.field)) return bad('field');
+      const field = r.field as ProfileField;
+      if (typeof r.value !== 'string') return bad('value');
+      const value = r.value.trim().replace(/\s+/g, ' ');
+      if (value.length > PROFILE_FIELDS[field] || /[\u0000-\u001f\u007f]/.test(value)) return bad('value');
+      return { ok: true, rec: { type: 'profile', ...base, field, value } };
     }
     default:
       return bad('type');

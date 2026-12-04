@@ -2,6 +2,12 @@
 
 ## 2026-12-04
 
+- A settings page at `/_settings` (linked from the header) holds your profile and the follows list; `/_follows` redirects there.  Logged out, it says to log in for a name and follow link.
+- Your name is a published profile record: people who follow you see it as "via" on your links, unless they gave you a nickname.  Latest wins; an empty name clears it.
+- Light blue page, cream cards.
+
+---
+
 - Voting no longer needs a login: logged out, votes stay in this browser and move into your trove when you log in.
 - Opening a follow link follows that trove at once, no Follow click.  The follows page shows your own follow link with a Copy button.  The follow box also takes a Google Drive folder URL (`drive.google.com/drive/folders/<id>`), which works for unencrypted troves.
 - The footer stays at the bottom of the window and holds the follows and help links (moved out of the header).
