@@ -1,5 +1,13 @@
 # CHANGELOG
 
+## 2026-12-03
+
+- The Drive-backed app moves from `/net/` to the site root, in the classic page layout.  "login"/"logout" in the header sign in to and out of Google Drive; "login" also comes back when the Google token lapses.  "follows", "aliases" and "share" sit beside "help"; "N unsent" shows only while changes wait.  The classic bookmarklet panel stays: Add opens `/submit` in a small window that saves the link to your Drive and closes, with a "login" link when needed.  The credentials row and "report a problem" are gone from the panel.
+- Dropped the explanatory copy the `/net` app had: the read-only note, email and rate-limit warnings, hints, the help page's `/net` section, and the draft `/net` privacy and terms pages.  Notices and errors are shorter.  Help no longer describes card editing, tag editing, embedded credentials or `_favs`/`_peeves`.
+- Removed the username/password frontend (`frontend.ts`, `auth.ts`, `addlink.ts`); the Netlify `auth` and `submit` functions stay for now.  The CSP header now covers the whole site.
+
+---
+
 ## 2026-12-01
 
 - The networked app consolidates your Drive files once a day instead of every 10 files.  When it opens, and on each 10-minute check, it compacts the published and private files into one snapshot if any ops file was written before today (local time), or sooner past 50 ops files or 512 KB.  Saving a change no longer compacts, so the add window never does.  Beside the account name, a muted "· 3 unsent" (or "· synced") shows the changes waiting on this device, restored ones included, and updates as they go out.  Clicking it uploads now and then consolidates regardless of the daily rule, showing "uploading…" while it runs; if the sign-in has lapsed, it opens Google's Reconnect window first.

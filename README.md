@@ -150,7 +150,7 @@ GitHub creates a missing label on first use; make one by hand if you want a spec
 
 ### Google Drive (decentralized trove)
 
-The networked app under `src/net/` reads public Drive folders by API key and
+The app under `src/net/` reads public Drive folders by API key and
 writes the signed-in owner's trove with an OAuth token.  `netlify/functions/config.mjs`
 serves both IDs at `/.netlify/functions/config`, so the bundle carries neither.
 

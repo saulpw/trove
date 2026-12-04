@@ -19,10 +19,10 @@ const sample = () => fold([
   src(SELF, [link('mine', 'games', t0), vote('a', 'games', 1, t0)], SELF),
 ]);
 
-test('paths under /net and source labels', () => {
-  assert.equal(appPath('/net/'), '');
-  assert.equal(appPath('/net/index.html'), '');
-  assert.equal(appPath('/net/games/-retro/'), '/games/-retro');
+test('app paths and source labels', () => {
+  assert.equal(appPath('/'), '');
+  assert.equal(appPath('/index.html'), '');
+  assert.equal(appPath('/games/-retro/'), '/games/-retro');
   assert.equal(sourceLabel(SELF), 'you');
   assert.equal(sourceLabel(B), 'trove.example');
   assert.equal(sourceLabel('drive:short-id'), 'short-id');
@@ -88,7 +88,7 @@ test('trove_ratings import: sign only, bad URLs and zeros dropped', () => {
 });
 
 test('add popup params accept only http(s) links', () => {
-  assert.deepEqual(addParams('?url=https%3A%2F%2Fa.example%2F%3Fgclid%3D1&title=A&notes=quote'), { url: 'https://a.example/', title: 'A', notes: 'quote' });
+  assert.deepEqual(addParams('?url=https%3A%2F%2Fa.example%2F%3Fgclid%3D1&title=A&tags=+x++y+&notes=quote'), { url: 'https://a.example/', title: 'A', tags: 'x y', notes: 'quote' });
   assert.equal(addParams('?url=javascript%3Aalert(1)'), null);
   assert.equal(addParams(''), null);
 });
@@ -102,7 +102,7 @@ test('cold-start progress and relative times', () => {
   assert.equal(progress(status([{ files: 2, have: 2 }])), null);
   assert.deepEqual(progress(status([{ files: 3, have: 1 }, { listedAt: 0 }])), { have: 1, files: 3, label: '1 of 3 files, 1 source not listed yet' });
   const cold = Array.from({ length: 300 }, () => ({ target: { kind: 'drive', folderId: 'f' } as const, files: 1, have: 0 }));
-  assert.equal(progress(status(cold))!.label, "0 of 300 files, about 30 min to go at Google's download limit");
+  assert.equal(progress(status(cold))!.label, "0 of 300 files, about 30 min left");
   const now = 10 * 86_400_000;
   assert.equal(ago(0, now), 'never');
   assert.equal(ago(now - 5_000, now), 'just now');
@@ -122,5 +122,4 @@ test('cards: no inline handlers, text escaped, votes marked, thumbnails only for
   const c = renderNetCards([{ ...links.find(l => l.url === U('c'))!, thumbnail: 'https://img.example/c.png' }], { votes: () => [0], signedIn: false });
   assert.doesNotMatch(c, /<img/, 'upvote-only link loads no image');
   assert.doesNotMatch(c, /data-act="save"/, 'signed out: no save');
-  assert.match(c, /connect Drive to vote/);
 });

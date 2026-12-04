@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Opt-in end-to-end test of the dtrove Drive code against real Google Drive.
 
-Serves _build as Netlify would on 127.0.0.1:8888 and loads /net/realdrive.html
+Serves _build as Netlify would on 127.0.0.1:8888 and loads /realdrive.html
 (a test-only bundle of OwnTrove, SyncEngine, DriveBackend and Archive) at
 http://localhost:8888, the API key's allowed referrer, in headless Chromium.
 Only Google's sign-in popup is replaced: the page's `google` global hands
@@ -142,8 +142,8 @@ class Actor:
         self.page = self.ctx.new_page()
         self.page.on('console', self.console)
         self.page.on('pageerror', lambda e: problems.append(f'{name} pageerror: {scrub(str(e))}'))
-        res = self.page.goto(f'{BASE}/net/realdrive.html')
-        assert res and res.ok and res.headers.get('content-security-policy'), 'test page served with the /net/ CSP'
+        res = self.page.goto(f'{BASE}/realdrive.html')
+        assert res and res.ok and res.headers.get('content-security-policy'), 'test page served with the site CSP'
         self.page.wait_for_function('document.documentElement.dataset.ready === "1"')
         setup = {'account': account, 'clientId': CLIENT['client_id'], 'driveKey': DRIVE_KEY}
         if private_folder:
@@ -223,7 +223,7 @@ def scenario(browser, run: str, private_folder: str | None, counts: dict, proble
     f.ev('() => rd.open()')
     src = f'drive:{old}'
     f.ev("""async link => { const o = rd.own; o.follow(rd.parseFollow(link)); await o.flush();
-      const e = await rd.startEngine(); await e.use(o); await e.checkNow(); }""", a.ev(f'() => rd.own.followLink("{BASE}/net/")'))
+      const e = await rd.startEngine(); await e.use(o); await e.checkNow(); }""", a.ev(f'() => rd.own.followLink("{BASE}/")'))
     f.wait(SYNCED, src)
     assert f.ev(DUMP_IDS, src) == a_ids, 'follower holds every record A published'
     listing = f.ev('t => rd.backend.listSource(t)', {'kind': 'drive', 'folderId': old})
@@ -244,7 +244,7 @@ def scenario(browser, run: str, private_folder: str | None, counts: dict, proble
     assert f.ev(DUMP_IDS, src) == a_ids, 'follower folds the snapshot to the same records'
 
     say('A: rotate to encrypted')
-    rot = a.ev(f'async () => {{ const t = await rd.own.rotate(true); return {{ folder: t.folderId, key: t.key ?? "", link: rd.own.followLink("{BASE}/net/") }}; }}')
+    rot = a.ev(f'async () => {{ const t = await rd.own.rotate(true); return {{ folder: t.folderId, key: t.key ?? "", link: rd.own.followLink("{BASE}/") }}; }}')
     new = rot['folder']
     assert new != old and len(rot['key']) == 43, 'new folder, 256-bit key'
     assert not api('test1', 'GET', f'/{old}', {'fields': 'trashed'}).get('trashed'), 'old folder stays until retired'

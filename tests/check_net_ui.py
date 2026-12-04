@@ -1,18 +1,17 @@
 #!/usr/bin/env python3
-"""Headless check of the networked app (/net/) on the fake backend.
+"""Headless check of the Drive-backed app on the fake backend.
 
 Serves _build as Netlify would (netlify.toml's headers and 200 rewrites),
 then drives Chromium through:
 signed-out follow, cold-start progress, connect, vote (root and tag page),
 save, the share panel and encryption rotation, the Google block notice, the
-bookmarklet popup add (with follows' tags in autocomplete, and a lapsed
-token reconnected), unfollow, unsent changes surviving a reload (restored
+bookmarklet panel handing off to the /submit popup, /submit's login link, unfollow, unsent changes surviving a reload (restored
 from the queue, or sent by keepalive as the page closes), a
 vocabulary follow, "treat as..." aliases, alias suggestions, source
 nicknames, a lapsed token stalling saves until Reconnect, the unsent count
 beside the account (live; a click uploads then compacts, or reconnects first), sign-out (seen by every open tab), and the community archive (back up now, a vanished source kept
 in the archive view).  Also checks the built TAGS.md vocabulary file.
-Checks the CSP header on every /net/ page, and fails on any CSP violation or page error.  With an output
+Checks the CSP header on every page, and fails on any CSP violation or page error.  With an output
 directory, saves desktop and phone screenshots there.
 
 usage: check_net_ui.py BUILD_DIR [SCREENSHOT_DIR]
@@ -102,9 +101,9 @@ class Run:
 
 
 def check_csp(run):
-    print("CSP header from netlify.toml on every /net/ page; no meta CSP")
-    want = next(v for p, v in netlify_rules()[0] if p.match("/net/"))["Content-Security-Policy"]
-    for path in ["/net/", "/net/games/retro", "/net/add", "/net/privacy", "/net/terms"]:
+    print("CSP header from netlify.toml on every page; no meta CSP")
+    want = next(v for p, v in netlify_rules()[0] if p.match("/"))["Content-Security-Policy"]
+    for path in ["/", "/games/retro", "/submit", "/help", "/privacy"]:
         res = run.page.goto(run.base + path + "?backend=fake")
         assert res.ok, path
         assert res.headers.get("content-security-policy") == want, path
@@ -114,22 +113,17 @@ def check_csp(run):
     assert not any("'unsafe" in s for d in csp.values() for s in d), "no unsafe-inline or unsafe-eval"
     assert "https://accounts.google.com/gsi/client" in csp["script-src"]
     assert not any("usercontent" in s for s in csp["connect-src"])
-    expect(run.page.locator("h2")).to_contain_text("Terms of use")
-    run.page.goto(run.base + "/net/privacy?backend=fake")
-    run.shot("00-privacy")
 
 
 def check(run):
     pg = run.page
     check_csp(run)
-    pg.goto(run.base + "/net/?backend=fake")
-    expect(pg.locator("#readonly-note")).to_be_visible()
-    expect(pg.locator("#connect-btn")).to_be_visible()
+    pg.goto(run.base + "/?backend=fake")
+    expect(pg.locator("#connect-btn")).to_have_text("login")
     run.shot("01-empty-signed-out")
 
     print("follow while signed out")
     pg.click('a[data-nav="/_follows"]')
-    expect(pg.locator("#follows-view .warn")).to_contain_text("Google email")
     for name in ["fake-alice-folder", "fake-bob-folder", "fake-carol-folder", "fake-dave-folder"]:
         pg.click(f'#demo-follows a:text-is("{name}")')
         pg.click('#follow-form button[type="submit"]')
@@ -140,10 +134,10 @@ def check(run):
     expect(pg.locator('.source[data-source="drive:fake-carol-folder"]')).to_contain_text("1/1 files")
     run.shot("03-follows-synced")
 
-    print("connect Drive; local follows move into the own trove")
+    print("login; local follows move into the own trove")
     pg.click("#connect-btn")
     expect(pg.locator("#account")).to_have_text("me@example.com")
-    expect(pg.locator("#follows-where")).to_contain_text("Google Drive")
+    expect(pg.locator("#connect-btn")).to_be_hidden()
     assert run.own("o.follows().length") == 4, "follows moved into Drive"
 
     print("root page: via and score, vote, save")
@@ -164,7 +158,7 @@ def check(run):
 
     print("tag page: votes go to every active tag, per-tag scores shown")
     pg.evaluate("() => window.troveNet.own().flush()")
-    pg.goto(run.base + "/net/games/roguelike?backend=fake")
+    pg.goto(run.base + "/games/roguelike?backend=fake")
     brogue = "https://brogue.dev/"
     expect(run.card(brogue).locator(".tag-scores")).to_have_text("games 1 · roguelike 1")
     run.card(brogue).locator('[data-act="down"]').click()
@@ -176,7 +170,6 @@ def check(run):
 
     print("share panel and encryption rotation")
     pg.click("#share-btn")
-    expect(pg.locator("#share-panel .warn")).to_contain_text("separate Google account")
     link = pg.input_value("#share-link")
     assert "#follow=fake-published-folder" in link, link
     pg.click("#share-copy")
@@ -185,7 +178,7 @@ def check(run):
     expect(pg.locator("#share-rotate")).to_be_visible()
     run.shot("06-share-panel")
     pg.click("#share-rotate-go")
-    expect(pg.locator("#share-status")).to_contain_text("Send the new link", timeout=10000)
+    expect(pg.locator("#share-status")).to_have_text("Moved.", timeout=10000)
     rotated = pg.input_value("#share-link")
     assert rotated != link and "." in rotated.split("#follow=")[1], rotated
     pg.click("#share-close")
@@ -201,30 +194,38 @@ def check(run):
     expect(pg.locator("#notice")).to_contain_text("20 min")
     run.shot("07-block-notice")
 
-    print("bookmarklet popup adds a link and closes")
-    href = pg.get_attribute("#net-bookmarklet", "href")
+    print("bookmarklet panel: Add opens /submit, which saves to Drive and closes")
+    href = pg.get_attribute("#bookmarklet", "href")
     assert href.startswith("javascript:"), href
     other = run.ctx.new_page()
     other.goto(run.base + "/help.html")
+    other.evaluate(href[len("javascript:"):])
+    expect(other.locator("#trove-bookmarklet-widget")).to_be_attached()
+    other.keyboard.type("help docs")
+    run.shot("08-bookmarklet-panel", other)
     with other.expect_popup() as info:
-        other.evaluate(href[len("javascript:"):])
+        other.keyboard.press("Enter")
     popup = info.value
-    popup.set_viewport_size({"width": 460, "height": 600})
-    expect(popup.locator("#add-url")).to_have_value(run.base + "/help.html")
-    expect(popup.locator("#add-submit")).to_be_enabled(timeout=10000)
-    popup.locator("#add-tags").press_sequentially("roguel")
-    expect(popup.locator("#add-suggest")).to_contain_text("roguelike")
-    popup.fill("#add-tags", "help docs")
-    run.shot("08-add-popup", popup)
-    popup.evaluate("() => window.troveAdd.backend.owner.expire()")
-    popup.click("#add-submit")
-    expect(popup.locator("#add-reconnect")).to_be_visible(timeout=10000)
-    expect(popup.locator("#add-status")).to_contain_text("sign-in needed")
-    with popup.expect_event("close", timeout=10000):
-        popup.click("#add-reconnect")
+    if not popup.is_closed():
+        popup.wait_for_event("close", timeout=10000)
+    expect(other.locator("#trove-bookmarklet-widget")).to_have_count(0)
     other.close()
     pg.click('h1 a[data-nav=""]')
-    expect(run.card(run.base + "/help.html")).to_contain_text("yours", timeout=10000)
+    added = run.card(run.base + "/help.html")
+    expect(added).to_contain_text("yours", timeout=10000)
+    expect(added.locator('.tag[data-tag="docs"]')).to_be_visible()
+
+    print("/submit logged out: the login link saves the link")
+    fresh = run.ctx.browser.new_context(viewport=DESKTOP)
+    sub = fresh.new_page()
+    run.watch(sub)
+    sub.goto(run.base + "/submit?backend=fake&url=https%3A%2F%2Fexample.com%2F&tags=x")
+    expect(sub.locator("#login")).to_be_visible(timeout=10000)
+    run.shot("08b-submit-login", sub)
+    sub.click("#login")
+    expect(sub.locator("#status")).to_contain_text("Added!", timeout=10000)
+    expect(sub.locator("#login")).to_be_hidden()
+    fresh.close()
 
     print("unfollow and check now")
     pg.click('a[data-nav="/_follows"]')
@@ -254,9 +255,9 @@ def check(run):
     vocab = pg.locator('.source[data-source="drive:fake-vocab-folder"]')
     expect(vocab).to_contain_text("vocabulary")
     pg.evaluate("() => window.troveNet.own().flush()")
-    pg.goto(run.base + "/net/_follows?backend=fake")
+    pg.goto(run.base + "/_follows?backend=fake")
     expect(vocab).to_contain_text("1/1 files", timeout=10000)
-    pg.goto(run.base + "/net/roguelikes?backend=fake")
+    pg.goto(run.base + "/roguelikes?backend=fake")
     expect(run.card(nethack)).to_be_visible(timeout=10000)
     expect(run.card(brogue)).to_be_visible()
 
@@ -274,7 +275,7 @@ def check(run):
     pg.click("#alias-close")
 
     print("treat as: a new target typed in")
-    pg.goto(run.base + "/net/?backend=fake")
+    pg.goto(run.base + "/?backend=fake")
     archive = "https://archive.org/"
     expect(run.card(archive)).to_be_visible(timeout=10000)
     run.card(archive).locator('.tag[data-tag="archive"]').hover()
@@ -296,9 +297,9 @@ def check(run):
     expect(panel.locator('.alias-group[data-from="maps"]')).to_contain_text("geography (your alias)")
     pg.click("#alias-close")
     pg.evaluate("() => window.troveNet.own().flush()")
-    pg.goto(run.base + "/net/geography?backend=fake")
+    pg.goto(run.base + "/geography?backend=fake")
     expect(run.card("https://www.openstreetmap.org/")).to_be_visible(timeout=10000)
-    pg.goto(run.base + "/net/library?backend=fake")
+    pg.goto(run.base + "/library?backend=fake")
     expect(run.card(archive)).to_be_visible(timeout=10000)
     pg.click('a[data-nav="/_follows"]')
     run.shot("11-follows-nicknamed")
@@ -331,7 +332,7 @@ def check(run):
         print("phone width")
         pg.set_viewport_size(PHONE)
         pg.evaluate("() => window.troveNet.own().flush()")
-        pg.goto(run.base + "/net/?backend=fake")
+        pg.goto(run.base + "/?backend=fake")
         expect(run.card(nethack)).to_be_visible(timeout=10000)
         run.shot("13-phone-root")
         pg.click('a[data-nav="/_follows"]')
@@ -353,63 +354,59 @@ def check(run):
         expect(run.card(nethack)).to_be_visible(timeout=10000)
         pg.wait_for_function("() => window.troveNet.own()")
 
-    reopen(run.base + "/net/?backend=fake")
+    reopen(run.base + "/?backend=fake")
     before = run.own(votes)
     pg.evaluate(no_keepalive)
     run.card(nethack).locator('[data-act="up"]').click()
     assert run.own("o.pending()") == 1
     pg.wait_for_timeout(300)
-    reopen(run.base + "/net/?backend=fake")
+    reopen(run.base + "/?backend=fake")
     assert run.own("o.pending()") == 1, "restored, waiting out the idle time"
     assert run.own(votes) == before + 1
     pg.evaluate(no_keepalive)
-    reopen(run.base + "/net/?backend=fake&idle=500")
+    reopen(run.base + "/?backend=fake&idle=500")
     pg.wait_for_function("() => window.troveNet.own().pending() === 0", timeout=10000)
     assert pg.evaluate("() => window.troveNet.backend.calls.some(c => c.op === 'write')"), "written by this page"
-    reopen(run.base + "/net/?backend=fake")
+    reopen(run.base + "/?backend=fake")
     assert run.own("o.pending()") == 0 and run.own(votes) == before + 1, "in Drive"
 
     print("a closing tab uploads by keepalive what it encoded ahead")
     run.card(nethack).locator('[data-act="up"]').click()
     pg.wait_for_timeout(300)
-    reopen(run.base + "/net/?backend=fake")
+    reopen(run.base + "/?backend=fake")
     assert run.own("o.pending()") == 0 and run.own(votes) == before + 2
 
-    print("the token lapses: saving stalls visibly, then Reconnect sends what waited")
-    reopen(run.base + "/net/?backend=fake&idle=500")
+    print("the token lapses: saving stalls visibly, then login sends what waited")
+    reopen(run.base + "/?backend=fake&idle=500")
     expect(run.card(archive)).to_be_visible(timeout=10000)
     pg.evaluate("() => window.troveNet.backend.owner.expire()")
     writes = "() => window.troveNet.backend.calls.filter(c => c.op === 'write').length"
     run.card(archive).locator('[data-act="up"]').click()
-    expect(pg.locator("#reconnect-btn")).to_be_visible(timeout=10000)
-    expect(pg.locator("#notice")).to_contain_text("sign-in needed: 1 unsaved change is kept on this device and will upload after you reconnect")
+    expect(pg.locator("#connect-btn")).to_be_visible(timeout=10000)
+    expect(pg.locator("#notice")).to_contain_text("Login expired; 1 unsaved.")
     sent = pg.evaluate(writes)
     run.card(archive).locator('[data-act="up"]').click()
     pg.wait_for_timeout(3000)
     assert pg.evaluate(writes) == sent, "no blind retry while stalled"
-    expect(pg.locator("#notice")).to_contain_text("2 unsaved changes are kept on this device")
+    expect(pg.locator("#notice")).to_contain_text("Login expired; 2 unsaved.")
     run.shot("17-reconnect")
-    pg.click("#reconnect-btn")
-    expect(pg.locator("#reconnect-btn")).to_be_hidden(timeout=10000)
+    pg.click("#connect-btn")
+    expect(pg.locator("#connect-btn")).to_be_hidden(timeout=10000)
     expect(pg.locator("#notice")).to_be_hidden()
     assert run.own("o.pending()") == 0
 
     print("the unsent count beside the account: live, and a click uploads then consolidates")
-    reopen(run.base + "/net/?backend=fake")
+    reopen(run.base + "/?backend=fake")
     count = pg.locator("#pending-btn")
-    expect(count).to_have_text("· synced")
-    assert count.get_attribute("title") == "Upload now and consolidate"
-    assert count.get_attribute("aria-label") == "Synced: upload now and consolidate"
+    expect(count).to_be_hidden()
     run.card(nethack).locator('[data-act="up"]').click()
-    expect(count).to_have_text("· 1 unsent")
-    assert count.get_attribute("aria-label") == "1 unsent change: upload now and consolidate"
+    expect(count).to_have_text("1 unsent")
     run.shot("18-unsent")
     calls = pg.evaluate("() => window.troveNet.backend.calls.length")
     pg.evaluate("() => { window.troveNet.backend.latencyMs = 400; }")
     count.click()
-    expect(count).to_have_text("· uploading…")
-    expect(count).to_be_disabled()
-    expect(count).to_have_text("· synced", timeout=10000)
+    expect(count).to_have_text("uploading…")
+    expect(count).to_be_hidden(timeout=10000)
     pg.evaluate("() => { window.troveNet.backend.latencyMs = 150; }")
     assert run.own("o.pending()") == 0
     writes = pg.evaluate(f"() => window.troveNet.backend.calls.slice({calls}).filter(c => c.op === 'write').map(c => c.target)")
@@ -418,16 +415,16 @@ def check(run):
     assert pg.evaluate("async () => (await window.troveNet.backend.owner.listPublished()).map(f => f.kind)") == ["snapshot"]
     assert all(k != "ops" for k in pg.evaluate("async () => (await window.troveNet.backend.owner.listPrivate()).map(f => f.kind)"))
 
-    print("a click on the count while the sign-in has lapsed goes through Reconnect")
-    reopen(run.base + "/net/?backend=fake&idle=500")
+    print("a click on the count while the login has lapsed logs in again first")
+    reopen(run.base + "/?backend=fake&idle=500")
     expect(run.card(archive)).to_be_visible(timeout=10000)
     pg.evaluate("() => window.troveNet.backend.owner.expire()")
     run.card(archive).locator('[data-act="up"]').click()
-    expect(pg.locator("#reconnect-btn")).to_be_visible(timeout=10000)
-    expect(count).to_have_text("· 1 unsent")
+    expect(pg.locator("#connect-btn")).to_be_visible(timeout=10000)
+    expect(count).to_have_text("1 unsent")
     count.click()
-    expect(pg.locator("#reconnect-btn")).to_be_hidden(timeout=10000)
-    expect(count).to_have_text("· synced")
+    expect(pg.locator("#connect-btn")).to_be_hidden(timeout=10000)
+    expect(count).to_be_hidden()
     expect(pg.locator("#notice")).to_be_hidden()
 
     print("sign out: back to read-only, nothing of the account left on the page")
@@ -438,8 +435,7 @@ def check(run):
     expect(other.locator("#account")).to_be_visible(timeout=10000)
     pg.click("#signout-btn")
     for tab in (pg, other):
-        expect(tab.locator("#readonly-note")).to_be_visible(timeout=10000)
-        expect(tab.locator("#connect-btn")).to_be_visible()
+        expect(tab.locator("#connect-btn")).to_be_visible(timeout=10000)
         expect(tab.locator("#account")).to_be_hidden()
         expect(tab.locator("#links .link")).to_have_count(0)
     assert pg.evaluate("() => JSON.parse(localStorage.getItem('trove-net-fake:trove-net-follow-tags') || '[]').length === 0")
@@ -447,7 +443,7 @@ def check(run):
 
 def check_vocab(root):
     print("TAGS.md vocabulary file")
-    with gzip.open(os.path.join(root, "net", "vocab", "trove.jsonl.gz"), "rt") as f:
+    with gzip.open(os.path.join(root, "vocab", "trove.jsonl.gz"), "rt") as f:
         recs = [json.loads(line) for line in f if line.strip()]
     assert recs and all(r["type"] == "alias" and r["v"] == 1 for r in recs), recs[:3]
     assert {"from": "open-source", "to": "oss"}.items() <= next(r for r in recs if r["from"] == "open-source").items()

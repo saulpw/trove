@@ -37,23 +37,22 @@ export function renderNetCards(links: readonly NetLink[], o: CardOptions): strin
     if (l.via) meta.push(`via ${l.via}`);
     const tagScores = l.tagScores.length
       ? `<span class="tag-scores">${l.tagScores.map(([t, n]) => `${esc(t)} ${n}`).join(' · ')}</span>` : '';
-    const save = o.signedIn && !l.mine ? act('save', 'save', 'Copy into your trove') : '';
-    const voteTitle = o.signedIn ? '' : ' (connect Drive to vote)';
+    const save = o.signedIn && !l.mine ? act('save', 'save', 'Save to your trove') : '';
     return `
     <a class="link-anchor" href="${esc(l.url)}" target="_blank" rel="noopener" draggable="false">
       <div class="link${l.gone ? ' gone' : ''}" data-url="${esc(l.url)}"${tags.length ? ` data-tags="${esc(tags.join(' '))}"` : ''}>
         <div class="card-body">
           <div class="card-rating">
-            ${act('up', '▲', `Upvote${voteTitle}`, `vote-up${up ? ' on' : ''}`)}
-            <span class="rating-value ${score > 0 ? 'positive' : score < 0 ? 'negative' : 'zero'}" title="score from you and your follows">${score}</span>
-            ${act('down', '▼', `Downvote${voteTitle}`, `vote-down${down ? ' on' : ''}`)}
+            ${act('up', '▲', 'Upvote', `vote-up${up ? ' on' : ''}`)}
+            <span class="rating-value ${score > 0 ? 'positive' : score < 0 ? 'negative' : 'zero'}">${score}</span>
+            ${act('down', '▼', 'Downvote', `vote-down${down ? ' on' : ''}`)}
           </div>
           <div class="card-left">
             <div class="title-row"><span class="title">${esc(l.title || l.url)}</span>${l.gone ? ` <span class="gone-mark">${GONE[l.gone]}</span>` : ''}</div>
             <span class="meta-line">${esc(meta.join(' · '))}</span>
             ${tagScores}
             ${l.notes ? `<div class="notes">${esc(l.notes)}</div>` : ''}
-            <div class="card-bottom"><span class="tags">${tags.map(renderTag).join(' ')}</span>${o.signedIn ? act('addtag', '+', 'Upvote this link under more tags', 'add-tag-btn') : ''}${save}</div>
+            <div class="card-bottom"><span class="tags">${tags.map(renderTag).join(' ')}</span>${o.signedIn ? act('addtag', '+', 'Add tags', 'add-tag-btn') : ''}${save}</div>
           </div>
           ${thumb(l)}
         </div>

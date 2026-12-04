@@ -61,7 +61,7 @@ def run(folder: str, key: str, out: Path, *, settings: dict | None = None, port:
             if setup_page:
                 setup_page(page)
             # localhost, not 127.0.0.1: the API key's referrer list names http://localhost:8888/*
-            page.goto(f'http://localhost:{port}/net/probe.html')
+            page.goto(f'http://localhost:{port}/probe.html')
             page.fill('#folder', folder)
             page.fill('#key', key)
             page.set_input_files('#manifest', str(manifest))

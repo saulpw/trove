@@ -10,22 +10,14 @@
 .modal-overlay[hidden], [hidden] { display: none !important; }
 
 header { flex-wrap: wrap; gap: 0.5rem; }
-#net-nav { display: flex; align-items: center; gap: 0.75rem; flex-wrap: wrap; font-size: var(--text-md); }
-#net-nav a { color: var(--color-link); text-decoration: none; }
-#net-nav a:hover { text-decoration: underline; }
-#net-nav button, #follows-view button, .modal-body .follow-row button {
+#follows-view button, .modal-body .follow-row button {
   font: inherit; padding: 0.3rem 0.7rem; cursor: pointer; border: 1px solid var(--color-border-input);
   border-radius: 4px; background: var(--color-bg-btn); color: var(--color-text);
 }
-#net-nav button:hover, #follows-view button:hover { background: var(--color-bg-btn-hover); }
-#connect-btn, #reconnect-btn { background: var(--net-accent) !important; color: #fff !important; border-color: var(--net-accent) !important; }
+#follows-view button:hover { background: var(--color-bg-btn-hover); }
 #account { color: var(--color-text-muted); }
-#net-nav #pending-btn {
-  margin-left: -0.5rem; padding: 0; border: 0; background: none; color: var(--color-text-muted); font-size: var(--text-sm);
-}
-#net-nav #pending-btn:hover:not(:disabled) { color: var(--color-link); text-decoration: underline; }
-#net-nav #pending-btn:disabled { cursor: default; }
-#net-bookmarklet { border: 1px dashed var(--color-border-input); padding: 0.1rem 0.5rem; border-radius: 4px; }
+#auth-container { flex-wrap: wrap; }
+#auth-container #pending-btn { color: var(--color-text-muted); }
 
 #notice {
   background: var(--net-warn-bg); border: 1px solid var(--net-warn-border); border-left-width: 6px;
@@ -33,7 +25,6 @@ header { flex-wrap: wrap; gap: 0.5rem; }
 }
 #progress { display: flex; align-items: center; gap: 0.75rem; margin-bottom: 0.75rem; font-size: var(--text-md); color: var(--color-text-muted); }
 #progress-bar { width: 12rem; height: 0.6rem; accent-color: var(--net-accent); }
-#readonly-note { color: var(--color-text-muted); font-size: var(--text-md); margin: 0 0 0.75rem; }
 
 .card-rating .net-act { cursor: pointer; font-size: 0.8em; color: var(--color-text-faint); line-height: 1; padding: 0.1rem; }
 .card-rating .net-act:hover { color: var(--net-accent); }
@@ -59,14 +50,9 @@ header { flex-wrap: wrap; gap: 0.5rem; }
 #backup-now { font-size: var(--text-sm) !important; padding: 0.15rem 0.5rem !important; }
 
 #follows-view { max-width: var(--main-max-width); }
-#follows-view label { display: block; font-weight: 600; margin-bottom: 0.3rem; }
 .follow-row { display: flex; gap: 0.5rem; }
 .follow-row input { flex: 1; min-width: 0; padding: 0.35rem 0.5rem; font-size: var(--text-md); border: 1px solid var(--color-border-input); border-radius: 4px; }
 .modal-body .follow-row button { width: auto; }
-.warn {
-  background: var(--net-warn-bg); border-left: 4px solid var(--net-warn-border);
-  padding: 0.4rem 0.6rem; font-size: var(--text-md); margin: 0.75rem 0;
-}
 .hint { color: var(--color-text-muted); font-size: var(--text-md); }
 .hint a { color: var(--color-link); margin-right: 0.6rem; }
 #source-list { list-style: none; padding: 0; }
@@ -78,17 +64,16 @@ header { flex-wrap: wrap; gap: 0.5rem; }
 
 .modal-body .check { display: flex; gap: 0.4rem; align-items: center; font-size: 13px; color: var(--color-text); }
 .modal-body .check input { width: auto; }
-.modal-body .warn { margin: 0; font-size: 13px; }
 #share-status { font-size: 13px; min-height: 1.2em; }
 .modal-panel { max-width: calc(100vw - 32px); }
 
-.add-page { margin: 0 auto; max-width: 420px; padding: 16px; }
-.add-page .modal-body { padding: 0; }
-.add-page .tags-wrap { position: relative; }
-.add-page button:disabled { opacity: 0.5; cursor: default; }
-#add-status { font-size: 13px; text-align: center; min-height: 1.2em; }
-#add-status.ok { color: var(--color-success); }
-#add-status.err { color: var(--color-error); }
+.submit-page {
+  font-family: system-ui, sans-serif; display: flex; flex-direction: column; gap: 12px;
+  justify-content: center; align-items: center; height: 100vh; margin: 0; background: #f5f5f5; color: #333;
+}
+.submit-page .msg { text-align: center; font-size: 16px; }
+.submit-page .err { color: #c22; }
+.submit-page a { color: #0066cc; font-size: 16px; }
 
 @media (max-width: 600px) {
   body { margin: 1rem auto; }

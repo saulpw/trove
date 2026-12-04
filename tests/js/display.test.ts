@@ -1,10 +1,9 @@
-import { setPath, setStorage, clearStorage } from './domstub';
-import { test, describe, beforeEach } from 'node:test';
+import './domstub';
+import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
-import { getTagFilters, getRatings } from '../../src/frontend';
 import { parseTags, normalizeUrl } from '../../src/links';
 import { esc, formatDuration, formatDate } from '../../src/render';
-import { sortLinks, filterLinksByTime } from '../../src/filter';
+import { sortLinks, filterLinksByTime, tagFiltersFromPath } from '../../src/filter';
 
 const pad = (n: number) => String(n).padStart(2, '0');
 const localIso = (d: Date) =>
@@ -117,23 +116,14 @@ describe('filterLinksByTime', () => {
     assert.equal(filterLinksByTime(links, 'year').some(l => l.url === 'undated'), false));
 });
 
-describe('getTagFilters', () => {
-  test('root has no filters', () => { setPath('/'); assert.deepEqual(getTagFilters(), []); });
-  test('single tag', () => { setPath('/games'); assert.deepEqual(getTagFilters(), ['games']); });
-  test('intersection', () => { setPath('/games/retro'); assert.deepEqual(getTagFilters(), ['games', 'retro']); });
-  test('exclusion keeps its minus', () => { setPath('/games/-retro'); assert.deepEqual(getTagFilters(), ['games', '-retro']); });
-  test('trailing slash is ignored', () => { setPath('/games/'); assert.deepEqual(getTagFilters(), ['games']); });
-  test('index.html is not a tag', () => { setPath('/index.html'); assert.deepEqual(getTagFilters(), []); });
-  test('percent-encoded segments are decoded', () => { setPath('/ea/%5Ekasey'); assert.deepEqual(getTagFilters(), ['ea', '^kasey']); });
-  test('malformed encoding stays raw', () => { setPath('/%E0'); assert.deepEqual(getTagFilters(), ['%E0']); });
-  test('index.html under a tag is not a tag', () => { setPath('/games/index.html'); assert.deepEqual(getTagFilters(), ['games']); });
-});
-
-describe('getRatings', () => {
-  beforeEach(() => clearStorage());
-  test('no stored ratings is an empty map', () => assert.deepEqual(getRatings(), {}));
-  test('stored ratings round-trip', () => {
-    setStorage('trove_ratings', '{"https://a":1,"https://b":-1}');
-    assert.deepEqual(getRatings(), { 'https://a': 1, 'https://b': -1 });
-  });
+describe('tagFiltersFromPath', () => {
+  test('root has no filters', () => assert.deepEqual(tagFiltersFromPath('/'), []));
+  test('single tag', () => assert.deepEqual(tagFiltersFromPath('/games'), ['games']));
+  test('intersection', () => assert.deepEqual(tagFiltersFromPath('/games/retro'), ['games', 'retro']));
+  test('exclusion keeps its minus', () => assert.deepEqual(tagFiltersFromPath('/games/-retro'), ['games', '-retro']));
+  test('trailing slash is ignored', () => assert.deepEqual(tagFiltersFromPath('/games/'), ['games']));
+  test('index.html is not a tag', () => assert.deepEqual(tagFiltersFromPath('/index.html'), []));
+  test('percent-encoded segments are decoded', () => assert.deepEqual(tagFiltersFromPath('/ea/%5Ekasey'), ['ea', '^kasey']));
+  test('malformed encoding stays raw', () => assert.deepEqual(tagFiltersFromPath('/%E0'), ['%E0']));
+  test('index.html under a tag is not a tag', () => assert.deepEqual(tagFiltersFromPath('/games/index.html'), ['games']));
 });

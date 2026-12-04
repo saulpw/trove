@@ -1,16 +1,13 @@
 // Bookmarklet widget — injected onto external pages via inline javascript: URL
-// Closure variables (__TROVE_ORIGIN__ etc.) are defined in the wrapping scope
-// constructed by frontend.ts updateBookmarkletHref()
+// Closure variables (__TROVE_SUBMIT__ etc.) are defined in the wrapping scope
+// constructed by net/app.ts bookmarkletHref()
 import { initAutocomplete } from './autocomplete';
-import { submitLink, reportProblem } from './addlink';
 
 declare var trustedTypes: { createPolicy(name: string, rules: { createHTML: (s: string) => string }): { createHTML: (s: string) => string } } | undefined;
-declare var __TROVE_ORIGIN__: string;
+declare var __TROVE_SUBMIT__: string;
 declare var __TROVE_URL__: string;
 declare var __TROVE_TITLE__: string;
 declare var __TROVE_SEL__: string;
-declare var __TROVE_USER__: string;
-declare var __TROVE_PASS__: string;
 
 (function() {
   if (document.getElementById('trove-bookmarklet-widget')) return;
@@ -20,12 +17,11 @@ declare var __TROVE_PASS__: string;
     ? trustedTypes.createPolicy('trove', { createHTML: (s: string) => s })
     : { createHTML: (s: string) => s };
 
-  const origin = (typeof __TROVE_ORIGIN__ !== 'undefined' && __TROVE_ORIGIN__) || location.origin;
+  const submitBase = (typeof __TROVE_SUBMIT__ !== 'undefined' && __TROVE_SUBMIT__) || location.origin + '/submit';
+  const origin = new URL(submitBase).origin;
   const pageUrl = (typeof __TROVE_URL__ !== 'undefined' && __TROVE_URL__) || location.href;
   const pageTitle = (typeof __TROVE_TITLE__ !== 'undefined' && __TROVE_TITLE__) || document.title || '';
   const selection = (typeof __TROVE_SEL__ !== 'undefined' && __TROVE_SEL__) || '';
-  const username = (typeof __TROVE_USER__ !== 'undefined' && __TROVE_USER__) || '';
-  const password = (typeof __TROVE_PASS__ !== 'undefined' && __TROVE_PASS__) || '';
 
   // Create host element with shadow DOM
   const host = document.createElement('div');
@@ -63,35 +59,16 @@ declare var __TROVE_PASS__: string;
     .suggestions.open { display: block; }
     .suggestions .tag-option { padding: 4px 8px; cursor: pointer; }
     .suggestions .tag-option:hover, .suggestions .tag-option.active { background: #f0f6ff; }
-    .auth-row { display: flex; gap: 6px; }
-    .auth-row input { flex: 1; }
     button.submit {
       padding: 8px; font-size: 14px; cursor: pointer; border: 1px solid #ccc; border-radius: 4px;
       background: #f5f5f5; width: 100%;
     }
     button.submit:hover { background: #e5e5e5; }
-    .status { font-size: 13px; text-align: center; min-height: 1.2em; }
-    .status.ok { color: #2a2; }
-    .status.err { color: #c22; }
-    .footer { text-align: right; }
-    .footer button {
-      background: none; border: none; padding: 0; font-family: inherit;
-      font-size: 11px; color: #999; cursor: pointer; text-decoration: underline;
-    }
-    .footer button:hover { color: #333; }
   `);
   shadow.adoptedStyleSheets = [sheet];
 
   const panel = document.createElement('div');
   panel.className = 'panel';
-
-  const hasAuth = username && password;
-  const authHTML = hasAuth ? '' : `
-    <label>Credentials</label>
-    <div class="auth-row">
-      <input type="text" id="tw-user" placeholder="Username" />
-      <input type="password" id="tw-pass" placeholder="Password" />
-    </div>`;
 
   panel.innerHTML = tt.createHTML(`
     <div class="header"><strong>add to trove</strong><button class="close">&times;</button></div>
@@ -100,7 +77,6 @@ declare var __TROVE_PASS__: string;
       <input type="text" id="tw-url" value="${pageUrl.replace(/"/g, '&quot;')}" />
       <label>Title</label>
       <input type="text" id="tw-title" value="${pageTitle.replace(/"/g, '&quot;')}" placeholder="Page title" />
-      ${authHTML}
       <label>Tags</label>
       <div class="tags-wrap">
         <input type="text" id="tw-tags" placeholder="Tags (space-separated)" autocomplete="off" />
@@ -109,8 +85,6 @@ declare var __TROVE_PASS__: string;
       <label>Notes</label>
       <textarea id="tw-notes" rows="3" placeholder="Select text on page to pull a quote">${selection.replace(/</g, '&lt;')}</textarea>
       <button class="submit" id="tw-submit">Add</button>
-      <div class="status" id="tw-status"></div>
-      <div class="footer"><button id="tw-report">report a problem</button></div>
     </div>`) as unknown as string;
   shadow.appendChild(panel);
 
@@ -164,57 +138,17 @@ declare var __TROVE_PASS__: string;
   });
 
   const fieldValue = (id: string) => ($(id) as HTMLInputElement | HTMLTextAreaElement | null)?.value.trim() ?? '';
-  const formValues = () => ({
-    url: fieldValue('tw-url'),
-    title: fieldValue('tw-title'),
-    tags: fieldValue('tw-tags'),
-    notes: fieldValue('tw-notes'),
-    username: hasAuth ? username : fieldValue('tw-user'),
-    password: hasAuth ? password : fieldValue('tw-pass'),
-    origin,
-  });
 
-  // Report a problem
-  $('tw-report')!.addEventListener('click', async () => {
-    const status = $('tw-status')!;
-    status.textContent = 'Reporting...';
-    status.className = 'status';
-    const result = await reportProblem(formValues());
-    status.textContent = result.success ? 'Reported, thanks!' : (result.error || 'Failed');
-    status.className = result.success ? 'status ok' : 'status err';
-  });
-
-  // Submit
-  $('tw-submit')!.addEventListener('click', async () => {
-    const status = $('tw-status')!;
-    const values = formValues();
-    const { url, title, tags, notes, username: user, password: pass } = values;
-
-    status.textContent = 'Submitting...';
-    status.className = 'status';
-
-    const result = await submitLink(values);
-
-    if (result.success) {
-      status.textContent = 'Added!';
-      status.className = 'status ok';
-      setTimeout(closeWidget, 1200);
-    } else if (result.error === 'Network error') {
-      // CSP blocks the cross-origin fetch — open trove /submit in a new tab instead
-      const params = new URLSearchParams({ url, title, tags, notes, u: user, p: pass });
-      const submitUrl = origin + '/submit?' + params.toString();
-      // wombat-escape: archive.org rewrites window.open(url); blob popup meta-refreshes itself to live trove
-      const esc = submitUrl.replace(/&/g, '&amp;').replace(/"/g, '&quot;');
-      const blobUrl = URL.createObjectURL(new Blob(
-        [`<!doctype html><meta charset=utf-8><meta http-equiv=refresh content="0;url=${esc}">`],
-        { type: 'text/html' }));
-      window.open(blobUrl, '_blank');
-      status.textContent = 'Opened in new tab...';
-      status.className = 'status ok';
-      setTimeout(closeWidget, 1500);
-    } else {
-      status.textContent = result.error || 'Failed';
-      status.className = 'status err';
-    }
+  // Submit: the Drive login lives on the trove origin, so /submit saves in a popup there
+  $('tw-submit')!.addEventListener('click', () => {
+    const submitUrl = new URL(submitBase);
+    for (const id of ['url', 'title', 'tags', 'notes']) submitUrl.searchParams.set(id, fieldValue('tw-' + id));
+    // wombat-escape: archive.org rewrites window.open(url); blob popup meta-refreshes itself to live trove
+    const esc = submitUrl.toString().replace(/&/g, '&amp;').replace(/"/g, '&quot;');
+    const blobUrl = URL.createObjectURL(new Blob(
+      [`<!doctype html><meta charset=utf-8><meta http-equiv=refresh content="0;url=${esc}">`],
+      { type: 'text/html' }));
+    window.open(blobUrl, 'trove-submit', 'popup,width=420,height=240');
+    closeWidget();
   });
 })();

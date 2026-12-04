@@ -9,12 +9,12 @@ import type { FollowTarget } from './core/share';
 import type { SourceStatus, SyncStatus } from './sync';
 import { SELF } from './sync';
 
-export const BASE = '/net';
+export const BASE = '';
 
-/** Path under `/net` that is the follows page rather than a tag filter. */
+/** Path that is the follows page rather than a tag filter. */
 export const FOLLOWS_PATH = '_follows';
 
-/** This site's TAGS.md as an alias vocabulary, under `/net`. */
+/** This site's TAGS.md as an alias vocabulary. */
 export const VOCAB_PATH = 'vocab/trove.jsonl.gz';
 
 /** Why the archive view still shows a link the live view lacks. */
@@ -32,7 +32,7 @@ export interface NetLink extends Link {
   gone?: Gone;
 }
 
-/** `/net/games/-retro` -> the path below `/net`, '' at the root. */
+/** `/games/-retro/` -> `/games/-retro`, '' at the root. */
 export function appPath(pathname: string): string {
   const rest = pathname.startsWith(BASE) ? pathname.slice(BASE.length) : pathname;
   return rest.replace(/\/index\.html$/, '').replace(/\/+$/, '');
@@ -201,13 +201,14 @@ export function progress(st: SyncStatus): { have: number; files: number; label: 
   const parts = [`${have} of ${files} files`];
   if (listing) parts.push(`${listing} source${listing === 1 ? '' : 's'} not listed yet`);
   const windows = Math.ceil(driveLeft / RATE.keyPerWindow) - 1;
-  if (windows > 0) parts.push(`about ${Math.round(windows * RATE.windowMs / 60_000)} min to go at Google's download limit`);
+  if (windows > 0) parts.push(`about ${Math.round(windows * RATE.windowMs / 60_000)} min left`);
   return { have, files, label: parts.join(', ') };
 }
 
-/** `?url=&title=&notes=` for the add popup; null when the URL isn't an http(s) link. */
-export function addParams(search: string): { url: string; title: string; notes: string } | null {
+/** `?url=&title=&tags=&notes=` for /submit; null when the URL isn't an http(s) link. */
+export function addParams(search: string): { url: string; title: string; tags: string; notes: string } | null {
   const q = new URLSearchParams(search);
   const url = normUrl(q.get('url') ?? '');
-  return url ? { url, title: (q.get('title') ?? '').slice(0, LIMITS.title), notes: (q.get('notes') ?? '').slice(0, LIMITS.desc) } : null;
+  const tags = (q.get('tags') ?? '').trim().split(/\s+/).filter(Boolean).join(' ');
+  return url ? { url, title: (q.get('title') ?? '').slice(0, LIMITS.title), tags, notes: (q.get('notes') ?? '').slice(0, LIMITS.desc) } : null;
 }

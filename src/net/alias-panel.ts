@@ -50,13 +50,12 @@ export function initAliasPanel(host: AliasHost): { menuItem(tag: string): string
     } else {
       const sugg = suggestionGroups(f, follows, names);
       const mine = ownGroups(f, follows, names);
-      html = `<h3>Suggested</h3>${sugg.map(g => renderGroup(g, signedIn)).join('') || '<p class="hint">No suggestions from your follows yet.</p>'}`
-        + `<h3>Yours</h3>${mine.map(g => renderGroup(g, signedIn)).join('') || '<p class="hint">No aliases yet.  Use "treat as…" in a tag\'s menu.</p>'}`;
+      html = `<h3>Suggested</h3>${sugg.map(g => renderGroup(g, signedIn)).join('') || '<p class="hint">None.</p>'}`
+        + `<h3>Yours</h3>${mine.map(g => renderGroup(g, signedIn)).join('') || '<p class="hint">None.</p>'}`;
     }
     if (html === shown) return;
     shown = html;
     $('alias-groups').innerHTML = html;
-    $('alias-signin').hidden = signedIn;
     for (const input of $('alias-groups').querySelectorAll<HTMLInputElement>('.alias-other')) {
       initAutocomplete(input, input.nextElementSibling as HTMLElement, host.tagNames);
     }
@@ -109,7 +108,7 @@ export function initAliasPanel(host: AliasHost): { menuItem(tag: string): string
   };
   $('links').addEventListener('click', onMenuClick);
   $('tag-sidebar').addEventListener('click', onMenuClick);
-  $('aliases-btn').addEventListener('click', () => open(null));
+  $('aliases-btn').addEventListener('click', e => { e.preventDefault(); open(null); });
   $('alias-close').addEventListener('click', () => { panel.hidden = true; });
   panel.addEventListener('click', e => {
     if (e.target === panel) { panel.hidden = true; return; }

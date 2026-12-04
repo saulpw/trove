@@ -5,80 +5,66 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>trove</title>
   <link rel="stylesheet" href="/style.css?BUILD_TIMESTAMP">
+  <link rel="stylesheet" href="/net.css?BUILD_TIMESTAMP">
 </head>
 <body>
   <header>
-    <h1><a href="/">trove</a></h1>
+    <h1><a href="/" data-nav="">trove</a></h1>
     <div id="auth-container">
       Drag to bookmarks: <a id="bookmarklet" href="#">add to trove</a>
+      <a href="/_follows" data-nav="/_follows">follows</a>
+      <a id="aliases-btn" href="#">aliases</a>
+      <a id="share-btn" href="#" hidden>share</a>
       <a href="/help">help</a>
-      <a id="auth-signout" onclick="signOut()" style="display:none;">logout</a>
-      <a id="auth-btn" onclick="showSignIn(true)">login</a>
+      <span id="account" hidden></span>
+      <a id="pending-btn" href="#" hidden></a>
+      <a id="signout-btn" href="#" hidden>logout</a>
+      <a id="connect-btn" href="#" hidden>login</a>
     </div>
   </header>
 
-  <div id="signin-overlay" class="modal-overlay" style="display:none;">
-    <div class="modal-panel">
-      <div class="modal-header">
-        <strong>Sign in</strong>
-        <button class="modal-close" onclick="showSignIn(false)">&times;</button>
-      </div>
-      <div class="modal-body">
-        <label for="auth-username">Username</label>
-        <input type="text" id="auth-username" placeholder="Username" />
-        <label for="auth-password">Password</label>
-        <div class="password-wrap">
-          <input type="password" id="auth-password" placeholder="Password" />
-          <span class="password-toggle" onclick="togglePasswordVisibility()">
-            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2">
-              <path class="eye-open" d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/>
-              <circle class="eye-open" cx="12" cy="12" r="3"/>
-              <line class="eye-shut" x1="1" y1="1" x2="23" y2="23" style="display:none"/>
-            </svg>
-          </span>
-        </div>
-        <button onclick="handleSignIn()">Sign in</button>
-        <div id="auth-status"></div>
-      </div>
-    </div>
+  <div id="notice" role="status" hidden></div>
+  <div id="progress" hidden>
+    <progress id="progress-bar" max="1" value="0"></progress>
+    <span id="progress-label"></span>
   </div>
 
-  <div id="edit-tag-overlay" class="modal-overlay" style="display:none;">
-    <div class="modal-panel">
-      <div class="modal-header">
-        <strong>Edit tag</strong>
-        <button class="modal-close" id="edit-tag-close">&times;</button>
+  <section id="follows-view" hidden>
+    <form id="follow-form">
+      <div class="follow-row">
+        <input id="follow-input" type="text" autocomplete="off" placeholder="follow link or trove.jsonl URL">
+        <button type="submit">Follow</button>
       </div>
-      <div class="modal-body">
-        <label for="edit-tag-name">Tag name</label>
-        <input type="text" id="edit-tag-name" />
-        <label for="edit-tag-desc">Description</label>
-        <textarea id="edit-tag-desc" rows="3" placeholder="Optional description"></textarea>
-        <div class="edit-tag-buttons">
-          <button id="edit-tag-save">Save</button>
-          <button id="edit-tag-cancel">Cancel</button>
-        </div>
-      </div>
-    </div>
-  </div>
+    </form>
+    <p id="demo-follows" class="hint" hidden></p>
+    <p><button id="site-follow" type="button" hidden>Follow this site's trove</button> <button id="site-vocab" type="button" hidden>Follow this site's tag vocabulary</button></p>
+    <p id="backup"><span id="backup-status" class="hint"></span> <button id="backup-now" type="button" hidden>back up now</button></p>
+    <ul id="source-list"></ul>
+  </section>
 
   <div id="content-wrapper">
     <div id="tag-sidebar"></div>
     <div id="main-content">
       <div id="filter-bar">
-        <input type="text" id="search-input" placeholder="Search titles, tags, notes..." oninput="filterAndRender()" />
+        <input type="text" id="search-input" placeholder="Search titles, tags, notes...">
         <div id="link-count"></div>
-        <div id="sort-controls" style="display: none;">
-          Sort: <select id="sort-select" onchange="applySort()">
+        <div id="sort-controls">
+          Sort: <select id="sort-select">
+            <option value="score">Top score</option>
             <option value="newest">Newest first</option>
             <option value="oldest">Oldest first</option>
             <option value="alpha">Alphabetical</option>
-            <option value="fewest-tags">Fewest tags</option>
             <option value="random">Random</option>
           </select>
         </div>
-        <div id="time-filter-controls" style="display: none;">
-          Time period: <select id="time-filter-select" onchange="filterAndRender()">
+        <div id="view-controls">
+          View: <select id="view-select">
+            <option value="live">Live</option>
+            <option value="archive">Archive</option>
+          </select>
+        </div>
+        <div id="time-filter-controls">
+          Time period: <select id="time-filter-select">
             <option value="all">All time</option>
             <option value="day">Last day</option>
             <option value="week">Last week</option>
@@ -91,12 +77,46 @@
     </div>
   </div>
 
+  <div id="share-panel" class="modal-overlay" hidden>
+    <div class="modal-panel" role="dialog" aria-labelledby="share-title">
+      <div class="modal-header">
+        <strong id="share-title">Share</strong>
+        <button id="share-close" class="modal-close" type="button" aria-label="Close">&times;</button>
+      </div>
+      <div class="modal-body">
+        <label for="share-link">Follow link</label>
+        <div class="follow-row">
+          <input id="share-link" type="text" readonly>
+          <button id="share-copy" type="button">Copy</button>
+        </div>
+        <label class="check"><input id="share-encrypt" type="checkbox"> Encrypt</label>
+        <div id="share-rotate" hidden>
+          <button id="share-rotate-go" type="button">Move to a new folder</button>
+        </div>
+        <div id="share-status" role="status"></div>
+      </div>
+    </div>
+  </div>
+
+  <div id="alias-panel" class="modal-overlay" hidden>
+    <div class="modal-panel" role="dialog" aria-labelledby="alias-title">
+      <div class="modal-header">
+        <strong id="alias-title">Tag aliases</strong>
+        <button id="alias-close" class="modal-close" type="button" aria-label="Close">&times;</button>
+      </div>
+      <div class="modal-body">
+        <div id="alias-groups"></div>
+        <div id="alias-status" role="status"></div>
+      </div>
+    </div>
+  </div>
+
   <footer>
     <div>a <a href="https://saul.pw">saul.pw</a> project | <a href="/privacy">privacy policy</a></div>
-    <div id="version">v0.45</div>
+    <div><a id="demo-reset" href="#" hidden>reset demo</a></div>
+    <div id="version">v0.46</div>
   </footer>
 
-  <!-- Main frontend code -->
-  <script src="/frontend.js"></script>
+  <script src="/app.js?BUILD_TIMESTAMP"></script>
 </body>
 </html>

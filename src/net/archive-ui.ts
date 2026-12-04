@@ -68,7 +68,7 @@ async function backupNow(): Promise<void> {
     state = '';
     archived = null;
   } catch (e) {
-    state = `Backup failed; it will retry: ${(e as Error).message}`;
+    state = `Backup failed, retrying: ${(e as Error).message}`;
   }
   host.render();
 }
@@ -78,7 +78,7 @@ export function renderBackup(): void {
   const info = archive?.info;
   const kb = info ? Math.max(1, Math.round(info.bytes / 1024)) : 0;
   $('backup-status').textContent = state || (!host.own()
-    ? 'Connect Drive to keep a private backup of everything your follows publish.'
+    ? ''
     : info
       ? `Last backup ${ago(info.at, Date.now())}: ${info.sources} sources, ${info.records} records, ${kb} KB.`
       : 'Last backup: never.');

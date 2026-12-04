@@ -1,4 +1,4 @@
-import bookmarkletCode from '../../_build/net/bookmarklet-code.txt';
+import bookmarkletCode from '../../_build/bookmarklet-code.txt';
 import { filterLinksByTime, searchLinks, sortLinks, splitByRating, tagFiltersFromPath } from '../filter';
 import { esc } from '../render';
 import { handleAddTagClick, initSidebarTagMenu, initTagMenu, renderTagSidebar, setTagHost } from '../tags';
@@ -62,7 +62,7 @@ function say(msg: string): void {
 }
 
 function needOwn(what: string): OwnTrove | null {
-  if (!own) say(`Connect Drive to ${what}.`);
+  if (!own) say(`Login to ${what}.`);
   return own;
 }
 
@@ -72,7 +72,7 @@ function renderLinks(): void {
   const crumbs = [`<a href="${esc(href(''))}" data-nav="">trove</a>`];
   tagFilter.forEach((t, i) => crumbs.push(`<a href="${esc(href('/' + tagFilter.slice(0, i + 1).join('/')))}" data-nav="/${esc(tagFilter.slice(0, i + 1).join('/'))}">${esc(t)}</a>`));
   document.querySelector('h1')!.innerHTML = crumbs.join(' <span class="breadcrumb-sep">/</span> ');
-  document.title = tagFilter.length ? `${tagFilter.join('/')} - trove net` : 'trove net';
+  document.title = tagFilter.length ? `${tagFilter.join('/')} - trove` : 'trove';
 
   const all = viewLinks(folded, tagFilter, { expand: expandFor(folded, follows.follows()), names: follows.names() });
   names = tagNames(all);
@@ -85,8 +85,7 @@ function renderLinks(): void {
 
   const box = $('links');
   if (!shown.length) {
-    const none = status.sources.length || own ? 'No links here yet.' : 'Follow someone to see links here.';
-    box.innerHTML = `<div class="empty">${showingHidden ? 'No hidden links.' : none}</div>`;
+    box.innerHTML = `<div class="empty">${showingHidden ? 'No hidden links.' : 'No links.'}</div>`;
   } else {
     box.innerHTML = renderNetCards(shown, { votes: url => myVotes(folded, url, tags), signedIn: !!own });
   }
@@ -130,7 +129,7 @@ function onLinksClick(e: Event): void {
 function renderFollows(): void {
   if (document.activeElement?.classList.contains('rename-input')) return;
   document.querySelector('h1')!.innerHTML = `<a href="${esc(href(''))}" data-nav="">trove</a> <span class="breadcrumb-sep">/</span> follows`;
-  document.title = 'follows - trove net';
+  document.title = 'follows - trove';
   const now = Date.now();
   const byId = new Map(status.sources.map(s => [s.id, s]));
   const names = follows.names();
@@ -146,9 +145,6 @@ function renderFollows(): void {
     </li>`;
   });
   $('source-list').innerHTML = rows.join('') || '<li class="empty">Not following anyone yet.</li>';
-  $('follows-where').textContent = own
-    ? `Follows are kept in your Google Drive (${own.account.email || 'connected'}), on every device you connect.`
-    : 'Follows are kept in this browser until you connect Drive.';
   $('demo-follows').hidden = !fake;
   renderBackup();
   $('site-follow').hidden = fake;
@@ -209,13 +205,11 @@ function renderBanner(): void {
   const msgs: string[] = [];
   if (status.notice) {
     const min = Math.max(1, Math.ceil((status.blockedUntil - Date.now()) / 60_000));
-    msgs.push(`${status.notice}.  Downloads pause and resume by themselves in about ${min} min; links already here stay.`);
+    msgs.push(`${status.notice}; retrying in ${min} min.`);
   }
   if (own?.stalled) {
     const n = own.pending();
-    msgs.push(`Google Drive sign-in needed: ${n
-      ? `${n} unsaved change${n === 1 ? ' is' : 's are'} kept on this device and will upload after you reconnect.`
-      : 'saving is paused until you reconnect.'}`);
+    msgs.push(n ? `Login expired; ${n} unsaved.` : 'Login expired.');
   }
   if (ownError) msgs.push(ownError);
   $('notice').textContent = msgs.join('  ');
@@ -226,32 +220,25 @@ function renderBanner(): void {
     const bar = $<HTMLProgressElement>('progress-bar');
     bar.max = Math.max(1, p.files);
     bar.value = p.have;
-    $('progress-label').textContent = `Syncing follows: ${p.label}`;
+    $('progress-label').textContent = p.label;
   }
 }
 
 function renderHeader(): void {
-  $('connect-btn').hidden = !!own || !backend?.owner;
-  $('reconnect-btn').hidden = !own?.stalled;
+  $('connect-btn').hidden = !backend?.owner || (!!own && !own.stalled);
   $('share-btn').hidden = !own;
   $('account').hidden = !own;
   $('signout-btn').hidden = !own;
-  $('account').textContent = own ? own.account.email || 'Drive connected' : '';
-  $('readonly-note').hidden = !!own;
-  $('net-bookmarklet').hidden = !own;
+  $('account').textContent = own?.account.email ?? '';
   renderPending();
 }
 
 function renderPending(): void {
-  const btn = $<HTMLButtonElement>('pending-btn');
-  btn.hidden = !own;
-  if (!own) return;
-  const n = own.pending();
-  const state = uploading ? 'uploading…' : n ? `${n} unsent` : 'synced';
-  btn.textContent = `· ${state}`;
-  btn.disabled = uploading;
+  const btn = $('pending-btn');
+  const n = own?.pending() ?? 0;
+  btn.hidden = !uploading && !n;
+  btn.textContent = uploading ? 'uploading…' : `${n} unsent`;
   btn.setAttribute('aria-busy', String(uploading));
-  btn.setAttribute('aria-label', `${n ? `${n} unsent change${n === 1 ? '' : 's'}` : 'Synced'}: upload now and consolidate`);
 }
 
 function render(): void {
@@ -277,19 +264,19 @@ async function rotate(): Promise<void> {
   const o = needOwn('publish');
   if (!o) return;
   const encrypt = $<HTMLInputElement>('share-encrypt').checked;
-  $('share-status').textContent = 'Moving your trove to a new folder…';
+  $('share-status').textContent = 'Moving…';
   try {
     await o.rotate(encrypt);
     renderShare();
-    $('share-status').textContent = 'Done.  Send the new link to the people you want to keep.';
+    $('share-status').textContent = 'Moved.';
   } catch (e) {
-    $('share-status').textContent = `Could not rotate: ${(e as Error).message}`;
+    $('share-status').textContent = (e as Error).message;
   }
 }
 
 function initShare(): void {
   const panel = $('share-panel');
-  $('share-btn').addEventListener('click', () => { renderShare(); panel.hidden = false; });
+  $('share-btn').addEventListener('click', e => { e.preventDefault(); renderShare(); panel.hidden = false; });
   $('share-close').addEventListener('click', () => { panel.hidden = true; });
   panel.addEventListener('click', e => { if (e.target === panel) panel.hidden = true; });
   $('share-copy').addEventListener('click', async () => {
@@ -299,7 +286,7 @@ function initShare(): void {
       $('share-status').textContent = 'Copied.';
     } catch {
       input.select();
-      $('share-status').textContent = 'Press Ctrl+C to copy.';
+      $('share-status').textContent = '';
     }
   });
   $('share-encrypt').addEventListener('change', () => {
@@ -324,7 +311,7 @@ async function connect(interactive: boolean): Promise<void> {
   if (!owner || own) return;
   const saveFailed = (e: unknown) => {
     if (own?.stalled) render();
-    else say(`Saving to Drive failed; it will retry: ${(e as Error).message}`);
+    else say(`Save failed, retrying: ${(e as Error).message}`);
   };
   let o: OwnTrove;
   try {
@@ -332,9 +319,7 @@ async function connect(interactive: boolean): Promise<void> {
   } catch (e) {
     if (interactive) {
       const be = e as BackendError;
-      say(be.code === 'sharing_refused'
-        ? 'This Google account may not share files by link (a Workspace policy).  Try a personal Google account.'
-        : `Could not connect Drive: ${be.message}`);
+      say(be.code === 'sharing_refused' ? 'This Google account cannot share files by link.' : `Login failed: ${be.message}`);
     }
     render();
     return;
@@ -362,7 +347,7 @@ async function upload(consolidate: boolean): Promise<void> {
     if (consolidate) await o.compact();
     say('');
   } catch (e) {
-    say(`${stalled ? 'Could not reconnect Google Drive' : 'Could not upload'}: ${(e as Error).message}`);
+    say(`${stalled ? 'Login failed' : 'Upload failed'}: ${(e as Error).message}`);
   }
   uploading = false;
   render();
@@ -377,9 +362,9 @@ async function signOut(): Promise<void> {
     await o.flush();
   } catch (e) {
     const n = o.pending();
-    const why = `${n} unsaved change${n === 1 ? '' : 's'} could not reach Drive: ${(e as Error).message}`;
-    if (!confirm(`${why}\n\nSign out anyway and discard ${n === 1 ? 'it' : 'them'}?`)) {
-      say(`Not signed out: ${why}`);
+    const why = `${n} unsaved: ${(e as Error).message}`;
+    if (!confirm(`${why}\n\nLog out and discard?`)) {
+      say(why);
       return;
     }
   }
@@ -393,8 +378,8 @@ async function signOut(): Promise<void> {
 }
 
 function bookmarkletHref(): string {
-  const add = `${location.origin}${BASE}/add${fake ? '?backend=fake' : ''}`;
-  return `javascript:void((function(){var __TROVE_ADD__=${JSON.stringify(add)};${bookmarkletCode}})())`;
+  const submit = `${location.origin}/submit${fake ? '?backend=fake' : ''}`;
+  return `javascript:void((function(){var __TROVE_SUBMIT__=${JSON.stringify(submit)},__TROVE_URL__=location.href,__TROVE_TITLE__=document.title,__TROVE_SEL__=(window.getSelection()||"").toString();${bookmarkletCode}})())`;
 }
 
 /** Own state changes on other devices (follows, a rotation) only show up on a re-read; stalled, it waits for Reconnect. */
@@ -426,14 +411,14 @@ function initChannel(): void {
   };
 }
 
-/** A `#follow=` link opened in the app: prefill the follow form, with the email warning beside it. */
+/** A `#follow=` link opened in the app: prefill the follow form. */
 function takeFollowFragment(): void {
   if (!location.hash.includes('follow=')) return;
   const t = parseFollow(location.hash);
   history.replaceState(null, '', href(`/${FOLLOWS_PATH}`));
   if (t) {
     $<HTMLInputElement>('follow-input').value = formatFollow(t, `${location.origin}${BASE}/`);
-    if (follows.follows().some(f => f.source === sourceId(t))) say('Already following; following again updates its key.');
+    if (follows.follows().some(f => f.source === sourceId(t))) say('Already following.');
   }
 }
 
@@ -495,12 +480,12 @@ function wire(): void {
     const t = parseFollow(f)!;
     return `<a href="#" data-act="demo" data-link="${esc(formatFollow(t, `${location.origin}${BASE}/`))}">${esc(sourceLabel(sourceId(t)))}</a>`;
   }).join(' ')}`;
-  $('connect-btn').addEventListener('click', () => { void connect(true); });
-  $('signout-btn').addEventListener('click', () => { void signOut(); });
-  $('reconnect-btn').addEventListener('click', () => { void upload(false); });
-  $('pending-btn').addEventListener('click', () => { void upload(true); });
-  $<HTMLAnchorElement>('net-bookmarklet').href = bookmarkletHref();
-  $('net-bookmarklet').addEventListener('click', e => { e.preventDefault(); say('Drag "add to trove" to your bookmarks bar, then click it on any page.'); });
+  const onClick = (id: string, fn: () => void) => $(id).addEventListener('click', e => { e.preventDefault(); fn(); });
+  onClick('connect-btn', () => { void (own ? upload(false) : connect(true)); });
+  onClick('signout-btn', () => { void signOut(); });
+  onClick('pending-btn', () => { void upload(true); });
+  $<HTMLAnchorElement>('bookmarklet').href = bookmarkletHref();
+  onClick('bookmarklet', () => {});
   $('demo-reset').hidden = !fake;
   $('demo-reset').addEventListener('click', e => { e.preventDefault(); resetDemo(); });
   initShare();
