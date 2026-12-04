@@ -3,6 +3,7 @@ import {
   checkRecord, LIMITS, LimitError, newOpId, scanJsonl,
   type AliasRec, type DeleteRec, type LinkRec, type MetaRec, type Rec, type SaveRec, type Vote, type VoteRec,
 } from './core/records';
+import { compactPresence, type Presence } from './core/fold';
 import { formatFollow, parseFollow, sourceId, type FollowTarget } from './core/share';
 import { toBase64url } from './core/b64';
 import { BackendError, stamp, type Account, type Bytes, type FileMeta, type Owner } from './backend/types';
@@ -127,14 +128,17 @@ export const recordKey = (r: Rec): string => {
   }
 };
 
-/** Records that fold to the same state for one author: superseded ones dropped, deletes kept unless re-added. */
-export function compactRecords(recs: Iterable<Rec>): Rec[] {
-  const latest = latestBy(recs, recordKey);
-  return [...latest.values()].filter(r => {
-    if (r.type !== 'delete') return true;
-    const entry = latest.get(`e ${r.url}`);
-    return !entry || newer(r, entry);
-  });
+/** Records that fold to the same state for one author: superseded ones dropped, edits merged, deletes per `compactPresence`. */
+export function compactRecords(recs: Iterable<Rec>, history = false): Rec[] {
+  const byUrl = new Map<string, Presence[]>();
+  const rest: Rec[] = [];
+  for (const r of latestBy(recs, r => r.id).values()) {
+    if (r.type === 'link' || r.type === 'save' || r.type === 'delete') {
+      const list = byUrl.get(r.url);
+      if (list) list.push(r); else byUrl.set(r.url, [r]);
+    } else rest.push(r);
+  }
+  return [...[...byUrl.values()].flatMap(r => compactPresence(r, history)), ...latestBy(rest, recordKey).values()];
 }
 
 async function decodePrivate(bytes: Bytes): Promise<PrivRec[]> {

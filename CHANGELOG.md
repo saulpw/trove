@@ -1,5 +1,13 @@
 # CHANGELOG
 
+## 2026-12-04
+
+- Your own links (added or saved) have ✏️ and 🗑️ again.  ✏️ edits the title, tags, notes and thumbnail in place on the card, and saves only the fields you changed; clearing a field removes it.  🗑️ deletes your copy of the link, after a confirmation; anyone else who has the link keeps it.
+- Edits travel like any other change: people who follow you see them, applied in the order they were made.  A link keeps the date it was first added.
+- Compaction merges a link's edits into one record.  A deleted link disappears from your Drive at the next compaction, along with its delete, unless it was added in an earlier year (then the delete stays).
+
+---
+
 ## 2026-12-03
 
 - Votes are 👍/👎 instead of ▲/▼; your own vote shows in colour.  Help describes votes as they work now (a toggle, summed over you and who you follow) rather than the old +1 counter.

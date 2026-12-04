@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import type { Rec } from '../../src/net/core/records';
+import type { LinkRec, Rec } from '../../src/net/core/records';
 import { fold, liveEntries } from '../../src/net/core/fold';
 import { BackendError } from '../../src/net/backend/types';
 import { troveToRecords } from '../../src/net/backend/plainurl';
@@ -128,25 +128,37 @@ test('private records drop anything malformed', () => {
   assert.deepEqual(follows.map(f => f.source), ['drive:alice-folder-0001']);
 });
 
-test('compaction keeps what folds the same: superseded ops go, deletes stay unless re-added', () => {
-  const r = (type: string, ts: number, extra: object) => ({ type, id: `op${String(ts).padStart(6, '0')}`, ts, ...extra }) as Rec;
+test('compaction keeps what folds the same: edits merge, a delete takes its link along within a year', () => {
+  const day = 86_400_000;
+  const y2026 = Date.UTC(2026, 0, 10);
+  const r = (type: string, ts: number, extra: object) => ({ type, id: `op${String(ts).padStart(16, '0')}`, ts, ...extra }) as Rec;
   const recs = [
-    r('link', 1, { url: 'https://a/', tags: 'x' }),
-    r('link', 2, { url: 'https://a/', tags: 'y' }),
-    r('delete', 3, { url: 'https://a/' }),
-    r('link', 4, { url: 'https://b/', tags: 'x' }),
-    r('delete', 5, { url: 'https://b/' }),
-    r('link', 6, { url: 'https://b/', tags: 'z' }),
-    r('delete', 7, { url: 'https://gone/' }),
-    r('vote', 8, { url: 'https://a/', tag: 'x', v: 1 }),
-    r('vote', 9, { url: 'https://a/', tag: 'x', v: 0 }),
+    r('link', y2026, { url: 'https://a/', tags: 'x', title: 'A' }),
+    r('link', y2026 + 1, { url: 'https://a/', title: 'A2' }),
+    r('delete', y2026 + 2, { url: 'https://a/' }),
+    r('link', y2026 + 3, { url: 'https://b/', tags: 'x' }),
+    r('delete', y2026 + 4, { url: 'https://b/' }),
+    r('link', y2026 + 5, { url: 'https://b/', tags: 'z' }),
+    r('delete', y2026 + 6, { url: 'https://gone/' }),
+    r('link', Date.UTC(2025, 11, 31), { url: 'https://old/', tags: 'x' }),
+    r('delete', Date.UTC(2026, 0, 1) + day, { url: 'https://old/' }),
+    r('link', y2026 + 10, { url: 'https://e/', tags: 'x', title: 'T', desc: 'd' }),
+    r('link', y2026 + 11, { url: 'https://e/', desc: 'notes' }),
+    r('link', y2026 + 12, { url: 'https://e/', title: '' }),
+    r('vote', y2026 + 8, { url: 'https://a/', tag: 'x', v: 1 }),
+    r('vote', y2026 + 9, { url: 'https://a/', tag: 'x', v: 0 }),
   ];
-  assert.deepEqual(compactRecords(recs).map(x => x.ts).sort((a, b) => a - b), [2, 3, 6, 7, 9]);
+  const out = compactRecords(recs);
+  const kept = out.map(x => `${x.type} ${'url' in x ? x.url : ''}`).sort();
+  assert.deepEqual(kept, ['delete https://gone/', 'delete https://old/', 'link https://b/', 'link https://e/', 'vote https://a/']);
+  const e = out.find(x => x.type === 'link' && x.url === 'https://e/') as LinkRec;
+  assert.deepEqual({ ...e, id: '' }, { type: 'link', id: '', url: 'https://e/', tags: 'x', title: '', desc: 'notes', ts: y2026 + 12, added: y2026 + 10 });
+  assert.deepEqual(compactRecords(out), out, 'compacting again changes nothing');
   const view = (rs: Rec[]) => {
     const f = fold([{ author: 'me', source: 's', records: rs }]);
-    return [...f.entries.keys()].map(u => [u, liveEntries(f, u).map(e => e.rec.ts)]);
+    return [...f.entries.keys()].flatMap(u => liveEntries(f, u).map(x => ({ ...x.rec, id: '', added: undefined })));
   };
-  assert.deepEqual(view(compactRecords(recs)), view(recs));
+  assert.deepEqual(view(out), view(recs));
 });
 
 test('past N op files a refresh writes a snapshot, then trashes the files it covers; a flush never does', async () => {
@@ -167,7 +179,7 @@ test('past N op files a refresh writes a snapshot, then trashes the files it cov
   assert.deepEqual(files.map(f => f.kind), ['snapshot']);
   const seen = await followerView(acct.b, PUB);
   assert.deepEqual([...seen.values()].map(r => `${r.type} ${'url' in r ? r.url : ''}`).sort(), [
-    'delete https://0.example/', 'link https://0.example/', 'link https://1.example/', 'link https://2.example/',
+    'link https://1.example/', 'link https://2.example/',
   ]);
 });
 

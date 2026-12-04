@@ -79,3 +79,11 @@ test('parseOps skips bad lines and enforces record and line limits', async () =>
   assert.equal(rejected, 3);
   await assert.rejects(parseOps(Array(LIMITS.records + 1).fill('{}').join('\n'), NOW), LimitError);
 });
+
+test('a link record keeps empty fields (they clear on edit) and leaves out absent ones', () => {
+  const base = { type: 'link', id: 'abcdefgh12', ts: 1, url: 'https://a.example/' };
+  assert.deepEqual(ok({ ...base, title: '', desc: '', thumb: '', tags: '' }), { ...base, title: '', desc: '', thumb: '', tags: '' });
+  assert.deepEqual(ok({ ...base, title: 'T' }), { ...base, title: 'T' });
+  assert.deepEqual(ok({ ...base, ts: 5, added: 2 }), { ...base, ts: 5, added: 2 });
+  rejects({ ...base, ts: 5, added: 9 }, 'added');
+});

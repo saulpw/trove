@@ -223,11 +223,11 @@ export class Archive {
       const remote = await this.read();
       const dump = engine.dump();
       const merged = dump.map((d): ArchivedSource => {
-        const records = compactRecords(d.records).sort(byTsId);
+        const records = compactRecords(d.records, true).sort(byTsId);
         const ids = new Set(records.map(r => r.id));
         const old = remote.sources.get(d.id);
         const prior = [...old?.records ?? [], ...old?.past ?? [], ...this.extra.get(d.id) ?? []];
-        const past = compactRecords([...records, ...prior]).filter(r => !ids.has(r.id)).sort(byTsId);
+        const past = compactRecords([...records, ...prior], true).filter(r => !ids.has(r.id)).sort(byTsId);
         return { ...d, records, past };
       });
       const held = new Set(dump.map(d => d.id));

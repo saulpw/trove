@@ -7,12 +7,13 @@ export interface Entry {
   author: string;
   source: string;
   url: string;
+  /** the author's link or save with later edits applied; ts is when it was first added */
   rec: LinkRec | SaveRec;
   deleted: boolean;
 }
 
 export interface Folded {
-  /** url -> author -> latest link or save, with deleted set when a later delete covers it */
+  /** url -> author -> merged link or save, with deleted set when a later delete covers it */
   entries: Map<string, Map<string, Entry>>;
   /** url -> author -> tag -> latest vote (v 0 kept: it withdraws an implied vote) */
   votes: Map<string, Map<string, Map<string, VoteRec>>>;
@@ -43,7 +44,59 @@ const putLatest = <K, R extends Rec>(m: Map<K, R>, k: K, rec: R): void => {
 };
 
 interface Sourced { rec: Rec; source: string }
-interface Slot { entry?: Entry; presence: LinkRec | SaveRec | DeleteRec }
+export type Presence = LinkRec | SaveRec | DeleteRec;
+interface Slot { recs: Presence[]; source: string; newest: Presence }
+
+const EDITABLE = ['title', 'desc', 'thumb', 'tags'] as const;
+
+/** Each later record overlays the fields it has onto the first. */
+export function mergeEdits(run: readonly (LinkRec | SaveRec)[]): LinkRec | SaveRec {
+  const out: Record<string, unknown> = { ...run[0] };
+  for (const r of run.slice(1)) {
+    for (const k of EDITABLE) {
+      const v = (r as Partial<Record<typeof k, string>>)[k];
+      if (v !== undefined) out[k] = v;
+    }
+  }
+  return out as unknown as LinkRec | SaveRec;
+}
+
+/** One author's records for a URL -> the latest run of links and saves, oldest first, and the delete that ends it, if any. */
+export function presence(recs: readonly Presence[]): { run: (LinkRec | SaveRec)[]; deleted: DeleteRec | null } {
+  const sorted = [...recs].sort((a, b) => (later(a, b) ? 1 : later(b, a) ? -1 : 0));
+  let run: (LinkRec | SaveRec)[] = [];
+  let deleted: DeleteRec | null = null;
+  for (const r of sorted) {
+    if (r.type === 'delete') deleted = r;
+    else {
+      if (deleted) { run = []; deleted = null; }
+      run.push(r);
+    }
+  }
+  return { run, deleted };
+}
+
+const addedAt = (r: LinkRec | SaveRec): number => r.added ?? r.ts;
+
+const yearOf = (ts: number): number => new Date(ts).getUTCFullYear();
+
+/** 32-bit FNV-1a, for a merged record's ID: the same run gives the same ID on every device. */
+function fnv(s: string, seed: number): string {
+  let h = seed >>> 0;
+  for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 0x01000193) >>> 0;
+  return h.toString(36).padStart(7, '0');
+}
+
+/** Compaction of one author's records for a URL: the run as one record, a delete with the link it removes dropped in the same year, else kept alone.  `history` keeps the run's records and its delete as they are. */
+export function compactPresence(recs: readonly Presence[], history = false): Presence[] {
+  const { run, deleted } = presence(recs);
+  if (history) return deleted ? [...run, deleted] : run;
+  if (deleted) return run.length && yearOf(addedAt(run[0])) === yearOf(deleted.ts) ? [] : [deleted];
+  if (run.length < 2) return run;
+  const ids = run.map(r => r.id).join(' ');
+  const last = run[run.length - 1];
+  return [{ ...mergeEdits(run), id: `m${fnv(ids, 0x811c9dc5)}${fnv(ids, 0x050c5d1f)}${fnv(ids, 0x2f2d5a2b)}`, ts: last.ts, added: addedAt(run[0]) }];
+}
 
 /** Merge op sets: dedupe by (author, op id), then latest-wins per key. */
 export function fold(sources: readonly SourceOps[]): Folded {
@@ -68,11 +121,11 @@ export function fold(sources: readonly SourceOps[]): Folded {
         case 'save':
         case 'delete': {
           const byA = sub(slots, rec.url);
-          let slot = byA.get(author);
-          if (!slot) byA.set(author, (slot = { presence: rec }));
-          else if (later(rec, slot.presence)) slot.presence = rec;
-          if (rec.type !== 'delete' && (!slot.entry || later(rec, slot.entry.rec))) {
-            slot.entry = { author, source, url: rec.url, rec, deleted: false };
+          const slot = byA.get(author);
+          if (!slot) byA.set(author, { recs: [rec], source, newest: rec });
+          else {
+            slot.recs.push(rec);
+            if (later(rec, slot.newest)) Object.assign(slot, { newest: rec, source });
           }
           break;
         }
@@ -90,10 +143,10 @@ export function fold(sources: readonly SourceOps[]): Folded {
   }
 
   for (const [url, byA] of slots) {
-    for (const [author, { entry, presence }] of byA) {
-      if (!entry) continue;
-      entry.deleted = presence.type === 'delete';
-      sub(out.entries, url).set(author, entry);
+    for (const [author, slot] of byA) {
+      const { run, deleted } = presence(slot.recs);
+      if (!run.length) continue;
+      sub(out.entries, url).set(author, { author, source: slot.source, url, rec: { ...mergeEdits(run), ts: addedAt(run[0]) }, deleted: !!deleted });
     }
   }
   return out;

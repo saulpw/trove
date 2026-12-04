@@ -4,16 +4,19 @@ export type Vote = 1 | -1 | 0;
 
 interface Base { id: string; ts: number }
 
+/** A later link record for the same URL is an edit: absent fields are unchanged, '' clears one. */
 export interface LinkRec extends Base {
   type: 'link';
   url: string;
   title?: string;
   desc?: string;
   thumb?: string;
-  tags: string;
+  tags?: string;
   noreshare?: boolean;
+  /** when first added, on a record compaction merged from edits */
+  added?: number;
 }
-export interface SaveRec extends Base { type: 'save'; url: string; via: string; title?: string; tags?: string }
+export interface SaveRec extends Base { type: 'save'; url: string; via: string; title?: string; tags?: string; desc?: string; thumb?: string; added?: number }
 export interface VoteRec extends Base { type: 'vote'; url: string; tag: string; v: Vote; title?: string }
 export interface AliasRec extends Base { type: 'alias'; from: string; to: string; v: Vote }
 export interface DeleteRec extends Base { type: 'delete'; url: string }
@@ -99,6 +102,9 @@ const text = (raw: unknown, max: number): string | undefined | null => {
 
 const optUrl = (raw: unknown): string | undefined => (raw ? normUrl(raw) ?? undefined : undefined);
 
+/** Like `text`, but '' survives: in a link record it clears the field. */
+const field = (raw: unknown, max: number): string | undefined | null => (raw === '' ? '' : text(raw, max));
+
 const isVote = (v: unknown): v is Vote => v === 1 || v === -1 || v === 0;
 
 export type Checked = { ok: true; rec: Rec } | { ok: false; error: string };
@@ -112,6 +118,8 @@ export function checkRecord(raw: unknown, now = Date.now()): Checked {
   if (typeof r.ts !== 'number' || !Number.isSafeInteger(r.ts) || r.ts < 0) return bad('ts');
   if (r.ts > now + LIMITS.futureMs) return bad('ts in the future');
   const base = { id: r.id, ts: r.ts };
+  const added = r.added === undefined ? undefined : Number.isSafeInteger(r.added) && (r.added as number) >= 0 && (r.added as number) <= r.ts ? r.added as number : null;
+  if (added === null) return bad('added');
 
   const needUrl = (): string | null => normUrl(r.url);
   const title = text(r.title, LIMITS.title);
@@ -121,16 +129,20 @@ export function checkRecord(raw: unknown, now = Date.now()): Checked {
     case 'link': {
       const url = needUrl();
       if (!url) return bad('url');
-      const tags = normTags(r.tags ?? '');
+      const tags = r.tags === undefined ? undefined : normTags(r.tags);
       if (tags === null) return bad('tags');
-      const desc = text(r.desc, LIMITS.desc);
+      const linkTitle = field(r.title, LIMITS.title);
+      if (linkTitle === null) return bad('title');
+      const desc = field(r.desc, LIMITS.desc);
       if (desc === null) return bad('desc');
-      const rec: LinkRec = { type: 'link', ...base, url, tags };
-      if (title) rec.title = title;
-      if (desc) rec.desc = desc;
-      const thumb = optUrl(r.thumb);
-      if (thumb) rec.thumb = thumb;
+      const rec: LinkRec = { type: 'link', ...base, url };
+      if (linkTitle !== undefined) rec.title = linkTitle;
+      if (desc !== undefined) rec.desc = desc;
+      if (tags !== undefined) rec.tags = tags;
+      const thumb = r.thumb === '' ? '' : optUrl(r.thumb);
+      if (thumb !== undefined) rec.thumb = thumb;
       if (r.noreshare === true) rec.noreshare = true;
+      if (added !== undefined) rec.added = added;
       return { ok: true, rec };
     }
     case 'save': {
@@ -142,6 +154,12 @@ export function checkRecord(raw: unknown, now = Date.now()): Checked {
       const rec: SaveRec = { type: 'save', ...base, url, via: r.via };
       if (title) rec.title = title;
       if (tags) rec.tags = tags;
+      const desc = field(r.desc, LIMITS.desc);
+      if (desc === null) return bad('desc');
+      if (desc !== undefined) rec.desc = desc;
+      const thumb = r.thumb === '' ? '' : optUrl(r.thumb);
+      if (thumb !== undefined) rec.thumb = thumb;
+      if (added !== undefined) rec.added = added;
       return { ok: true, rec };
     }
     case 'vote': {

@@ -38,6 +38,8 @@ export function renderNetCards(links: readonly NetLink[], o: CardOptions): strin
     const tagScores = l.tagScores.length
       ? `<span class="tag-scores">${l.tagScores.map(([t, n]) => `${esc(t)} ${n}`).join(' · ')}</span>` : '';
     const save = o.signedIn && !l.mine ? act('save', 'save', 'Save to your trove') : '';
+    const own = o.signedIn && l.mine
+      ? `<div class="card-actions">${act('edit', '✏️', 'Edit', 'card-edit-btn')}${act('delete', '🗑️', 'Delete from your trove', 'card-delete-btn')}</div>` : '';
     return `
     <a class="link-anchor" href="${esc(l.url)}" target="_blank" rel="noopener" draggable="false">
       <div class="link${l.gone ? ' gone' : ''}" data-url="${esc(l.url)}"${tags.length ? ` data-tags="${esc(tags.join(' '))}"` : ''}>
@@ -55,6 +57,7 @@ export function renderNetCards(links: readonly NetLink[], o: CardOptions): strin
             <div class="card-bottom"><span class="tags">${tags.map(renderTag).join(' ')}</span>${o.signedIn ? act('addtag', '+', 'Add tags', 'add-tag-btn') : ''}${save}</div>
           </div>
           ${thumb(l)}
+          ${own}
         </div>
       </div>
     </a>`;

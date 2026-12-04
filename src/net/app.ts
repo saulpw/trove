@@ -1,6 +1,6 @@
 import bookmarkletCode from '../../_build/bookmarklet-code.txt';
 import { filterLinksByTime, searchLinks, sortLinks, splitByRating, tagFiltersFromPath } from '../filter';
-import { esc } from '../render';
+import { esc, isThumbnailUrl } from '../render';
 import { applySiteName, siteName } from '../sitename';
 import { handleAddTagClick, initSidebarTagMenu, initTagMenu, renderTagSidebar, setTagHost } from '../tags';
 import { Cache, deleteStore, idbStore, memoryStore, requestPersist } from './backend/cache';
@@ -10,6 +10,7 @@ import { BUDGET_KEY } from './backend/rate';
 import { BackendError, type Backend } from './backend/types';
 import { connectArchive, initArchive, renderBackup, viewLinks } from './archive-ui';
 import { fold, type Folded } from './core/fold';
+import type { LinkRec, SaveRec } from './core/records';
 import { formatFollow, parseFollow, sourceId, type FollowTarget } from './core/share';
 import { initAliasPanel } from './alias-panel';
 import { renderNetCards } from './cards';
@@ -41,6 +42,8 @@ let own: OwnTrove | null = null;
 let folded: Folded = fold([]);
 let status: SyncStatus = { sources: [], queued: 0, downloading: 0, blockedUntil: 0, notice: null };
 let shown: NetLink[] = [];
+/** URL of the card being edited; renders wait until it is saved or cancelled */
+let editing: string | null = null;
 let names: string[] = [];
 let showingHidden = false;
 let ownError = '';
@@ -109,6 +112,7 @@ function needOwn(what: string): OwnTrove | null {
 }
 
 function renderLinks(): void {
+  if (editing && document.querySelector('.link.editing')) return;
   const tagFilter = filters();
   const tags = voteTags(tagFilter);
   const crumbs = [`<a href="${esc(href(''))}" data-nav="">${esc(siteName())}</a>`];
@@ -155,7 +159,71 @@ function save(el: HTMLElement): void {
   if (f) o.save(f);
 }
 
+/** The owner's own link or save for a URL, edits applied. */
+function ownRec(url: string): LinkRec | SaveRec | undefined {
+  const e = folded.entries.get(url)?.get(SELF);
+  return e && !e.deleted ? e.rec : undefined;
+}
+
+function deleteLink(el: HTMLElement): void {
+  const o = needOwn('delete links');
+  const url = el.closest<HTMLElement>('.link')!.dataset.url!;
+  if (o && ownRec(url) && confirm('Delete this link from your trove?')) o.deleteLink(url);
+}
+
+const EDIT_FIELDS = [['title', 'Title'], ['tags', 'space-separated tags'], ['desc', 'Notes'], ['thumb', 'Thumbnail image URL (blank to clear)']] as const;
+type EditField = typeof EDIT_FIELDS[number][0];
+
+function startEdit(el: HTMLElement): void {
+  const card = el.closest<HTMLElement>('.link')!;
+  const rec = ownRec(card.dataset.url!);
+  if (!needOwn('edit links') || !rec || editing) return;
+  editing = card.dataset.url!;
+  card.classList.add('editing');
+  const form = document.createElement('div');
+  form.className = 'edit-form';
+  form.innerHTML = EDIT_FIELDS.map(([k, label]) =>
+    `<input class="edit-${k}-input" data-field="${k}" value="${esc(rec[k] ?? '')}" placeholder="${esc(label)}" aria-label="${esc(label)}"${k === 'thumb' ? ' type="url"' : ''}>`).join('')
+    + `<div class="edit-card-actions"><button data-act="edit-save">Save</button><button data-act="edit-cancel">Cancel</button></div>`;
+  card.querySelector('.card-left')!.replaceChildren(form);
+  form.querySelector<HTMLInputElement>('input')!.focus();
+  form.addEventListener('keydown', e => {
+    if (e.key === 'Enter') { e.preventDefault(); saveEdit(form); }
+    else if (e.key === 'Escape') endEdit();
+  });
+}
+
+function endEdit(): void {
+  editing = null;
+  render();
+}
+
+/** One link record carrying only the fields that changed; a cleared field is ''. */
+function saveEdit(form: HTMLElement): void {
+  const o = own;
+  const url = editing;
+  const rec = url ? ownRec(url) : undefined;
+  if (!o || !url || !rec) return endEdit();
+  const value = (k: EditField) => form.querySelector<HTMLInputElement>(`[data-field="${k}"]`)!.value.trim();
+  const thumbInput = form.querySelector<HTMLInputElement>('[data-field="thumb"]')!;
+  thumbInput.setCustomValidity(value('thumb') && !isThumbnailUrl(value('thumb')) ? 'Use an HTTP(S) image URL without credentials.' : '');
+  if (!thumbInput.reportValidity()) return;
+  const changed: Partial<Record<EditField, string>> = {};
+  for (const [k] of EDIT_FIELDS) {
+    const v = k === 'tags' ? value(k).toLowerCase().split(/\s+/).filter(Boolean).join(' ') : value(k);
+    if (v !== (rec[k] ?? '')) changed[k] = v;
+  }
+  try {
+    if (Object.keys(changed).length) o.addLink({ url, ...changed });
+  } catch {
+    say('Those tags are not valid.');
+    return;
+  }
+  endEdit();
+}
+
 function onLinksClick(e: Event): void {
+  if ((e.target as HTMLElement).closest('.link.editing')) e.preventDefault();
   const el = (e.target as HTMLElement).closest<HTMLElement>('[data-act]');
   if (!el) return;
   e.preventDefault();
@@ -165,6 +233,10 @@ function onLinksClick(e: Event): void {
     case 'down': vote(el, -1); break;
     case 'save': save(el); break;
     case 'addtag': handleAddTagClick(e, el); break;
+    case 'edit': startEdit(el); break;
+    case 'delete': deleteLink(el); break;
+    case 'edit-save': saveEdit(el.closest<HTMLElement>('.edit-form')!); break;
+    case 'edit-cancel': endEdit(); break;
   }
 }
 

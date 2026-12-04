@@ -191,3 +191,24 @@ test('tags one author uses together are not suggested as aliases', () => {
   const f = fold([src('alice', recs), src('bob', recs.map(r => ({ ...r })))]);
   assert.deepEqual(suggestAliases(f, 'me', ['alice', 'bob']), []);
 });
+
+test('a later link record is an edit: absent fields stay, empty clears, applied in time order whatever the input order', () => {
+  const add = link('a', 'games retro', 10, { title: 'Old', desc: 'first notes', thumb: 'https://img.example/a.png' });
+  const e1: typeof add = { type: 'link', id: 'edit000001', url: U('a'), ts: 20, title: 'New' };
+  const e2: typeof add = { type: 'link', id: 'edit000002', url: U('a'), ts: 30, desc: '', tags: 'games' };
+  for (const order of [[add, e1, e2], [e2, e1, add], [e1, e2, add]]) {
+    const [e] = liveEntries(fold([src('alice', order)]), U('a'));
+    assert.deepEqual([e.rec.title, e.rec.desc, e.rec.tags, e.rec.thumb, e.rec.ts], ['New', '', 'games', 'https://img.example/a.png', 10]);
+  }
+});
+
+test('a delete ends the link; adding it again starts fresh; another author cannot delete it', () => {
+  const add = link('a', 'games', 10, { desc: 'notes' });
+  const gone = fold([src('alice', [add, del('a', 20)])]);
+  assert.equal(liveEntries(gone, U('a')).length, 0);
+  const back = fold([src('alice', [add, del('a', 20), link('a', 'retro', 30, { title: undefined })])]);
+  const [e] = liveEntries(back, U('a'));
+  assert.deepEqual([e.rec.tags, e.rec.desc, e.rec.ts], ['retro', undefined, 30]);
+  const other = fold([src('alice', [add]), src('bob', [del('a', 20)])]);
+  assert.deepEqual(liveEntries(other, U('a')).map(x => x.author), ['alice']);
+});

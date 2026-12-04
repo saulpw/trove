@@ -130,3 +130,27 @@ Sites like YouTube enforce strict Content Security Policy directives that would 
 - **Latency:** Submissions appear after next cron run + rebuild (minutes, not seconds)
 - **Google dependency:** Users must have Google accounts
 - **Public queue:** Submissions are visible as GitHub Issues until processed
+
+## Drive-backed site: edits and deletes
+
+Each account's links are an op log in its published Drive folder
+(`src/net/core/records.ts`).  For one author and URL, `link` and `save`
+records form a run that `core/fold.ts` merges in time order:
+
+- A later `link` record is an edit.  Fields it leaves out stay as they were;
+  an empty string clears a field (title, notes, thumbnail, tags).  There is
+  no way to set a field back to absent.  Edits from followed sources apply
+  the same way, so followers see the owner's edits.
+- The merged link keeps the date of the run's first record.
+- A `delete` record ends the run.  It only affects its own author's records:
+  another account's delete never hides your link.  Adding the URL again
+  starts a fresh run; nothing from before the delete carries over.
+
+Compaction (`compactRecords` in `own.ts`, via `compactPresence`) writes
+each live run as one record, with `ts` from its last edit and `added` from
+its first record.  A delete and the run it ends are both dropped when they
+fall in the same UTC year; when the link was added in an earlier year, the
+delete alone is kept.  The follower archive (`archive.ts`) compacts with
+`history`: it keeps the latest run's records and its delete as they are, so
+it can still mark a link "deleted by its source" and its record IDs stay
+stable.
