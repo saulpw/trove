@@ -198,7 +198,7 @@ def check(run):
     href = pg.get_attribute("#bookmarklet", "href")
     assert href.startswith("javascript:"), href
     other = run.ctx.new_page()
-    other.goto(run.base + "/help.html")
+    other.goto(run.base + "/_help.html")
     other.evaluate(href[len("javascript:"):])
     expect(other.locator("#trove-bookmarklet-widget")).to_be_attached()
     other.keyboard.type("help docs")
@@ -211,7 +211,7 @@ def check(run):
     expect(other.locator("#trove-bookmarklet-widget")).to_have_count(0)
     other.close()
     pg.click('h1 a[data-nav=""]')
-    added = run.card(run.base + "/help.html")
+    added = run.card(run.base + "/_help.html")
     expect(added).to_contain_text("yours", timeout=10000)
     expect(added.locator('.tag[data-tag="docs"]')).to_be_visible()
 
@@ -438,7 +438,7 @@ def check(run):
     pg.evaluate(signed_in, False)
     pg.goto(run.base + "/?backend=fake")
     expect(pg.locator("#connect-btn")).to_have_text("login")
-    expect(run.card(run.base + "/help.html")).to_contain_text("via you", timeout=20000)
+    expect(run.card(run.base + "/_help.html")).to_contain_text("via you", timeout=20000)
     expect(pg.locator("#account")).to_be_hidden()
     run.shot("19-logged-out-own")
     pg.evaluate(signed_in, True)

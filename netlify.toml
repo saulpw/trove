@@ -38,22 +38,22 @@
 
 [[redirects]]
   from = "/_help"
-  to = "/help.html"
+  to = "/_help.html"
   status = 200
 
 [[redirects]]
   from = "/_submit"
-  to = "/submit.html"
+  to = "/_submit.html"
   status = 200
 
 [[redirects]]
   from = "/_plugin"
-  to = "/plugin.html"
+  to = "/_plugin.html"
   status = 200
 
 [[redirects]]
   from = "/_privacy"
-  to = "/privacy.html"
+  to = "/_privacy.html"
   status = 200
 
 [[redirects]]
