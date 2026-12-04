@@ -1,6 +1,7 @@
 import bookmarkletCode from '../../_build/bookmarklet-code.txt';
 import { filterLinksByTime, searchLinks, sortLinks, splitByRating, tagFiltersFromPath } from '../filter';
 import { esc } from '../render';
+import { applySiteName, siteName } from '../sitename';
 import { handleAddTagClick, initSidebarTagMenu, initTagMenu, renderTagSidebar, setTagHost } from '../tags';
 import { Cache, deleteStore, idbStore, memoryStore, requestPersist } from './backend/cache';
 import { DEMO_FOLLOWS, DEMO_STORAGE_KEY, reloadDemo, type FakeBackend } from './backend/fake';
@@ -99,10 +100,10 @@ function needOwn(what: string): OwnTrove | null {
 function renderLinks(): void {
   const tagFilter = filters();
   const tags = voteTags(tagFilter);
-  const crumbs = [`<a href="${esc(href(''))}" data-nav="">trove</a>`];
+  const crumbs = [`<a href="${esc(href(''))}" data-nav="">${esc(siteName())}</a>`];
   tagFilter.forEach((t, i) => crumbs.push(`<a href="${esc(href('/' + tagFilter.slice(0, i + 1).join('/')))}" data-nav="/${esc(tagFilter.slice(0, i + 1).join('/'))}">${esc(t)}</a>`));
   document.querySelector('h1')!.innerHTML = crumbs.join(' <span class="breadcrumb-sep">/</span> ');
-  document.title = tagFilter.length ? `${tagFilter.join('/')} - trove` : 'trove';
+  document.title = tagFilter.length ? `${tagFilter.join('/')} - ${siteName()}` : siteName();
 
   const all = viewLinks(folded, tagFilter, { expand: expandFor(folded, follows.follows()), names: viaNames() });
   names = tagNames(all);
@@ -158,8 +159,8 @@ function onLinksClick(e: Event): void {
 
 function renderFollows(): void {
   if (document.activeElement?.classList.contains('rename-input')) return;
-  document.querySelector('h1')!.innerHTML = `<a href="${esc(href(''))}" data-nav="">trove</a> <span class="breadcrumb-sep">/</span> follows`;
-  document.title = 'follows - trove';
+  document.querySelector('h1')!.innerHTML = `<a href="${esc(href(''))}" data-nav="">${esc(siteName())}</a> <span class="breadcrumb-sep">/</span> follows`;
+  document.title = `follows - ${siteName()}`;
   const now = Date.now();
   const byId = new Map(status.sources.map(s => [s.id, s]));
   const names = follows.names();
@@ -476,6 +477,7 @@ function resetDemo(): void {
 }
 
 function wire(): void {
+  applySiteName();
   aliasUi = initAliasPanel({ folded: () => folded, own: () => own, follows: () => follows, tagNames: () => names });
   setTagHost({
     menuExtras: tag => aliasUi.menuItem(tag),

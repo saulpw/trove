@@ -8,6 +8,8 @@ export interface PanelFields { url: string; title: string; tags: string; notes: 
 export type PanelStatus = (msg: string, cls?: 'ok' | 'err') => void;
 
 export interface PanelOptions {
+  /** the site's name, for the header */
+  name: string;
   url: string;
   title: string;
   selection: string;
@@ -77,7 +79,7 @@ export function showPanel(o: PanelOptions): void {
   const panel = document.createElement('div');
   panel.className = 'panel';
   panel.innerHTML = tt.createHTML(`
-    <div class="header"><strong>add to trove</strong><button class="close">&times;</button></div>
+    <div class="header"><strong>add to ${o.name.replace(/</g, '&lt;')}</strong><button class="close">&times;</button></div>
     <div class="body">
       <label>URL</label>
       <input type="text" id="tw-url" value="${pageUrl.replace(/"/g, '&quot;')}" />

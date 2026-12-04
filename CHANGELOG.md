@@ -2,6 +2,10 @@
 
 ## 2026-12-03
 
+- The site calls itself by its hostname less the TLD: on goodlinks.pw it is "goodlinks" in the heading, page titles, "add to goodlinks", the help and privacy pages, and the add panel.  Elsewhere (localhost, an IP) it stays "trove".
+
+---
+
 - Rewrote the privacy policy (`/_privacy`) for the Drive version: what Google sign-in asks for, what's public in your published folder, what stays in the browser, and what the extension reads.
 
 ---

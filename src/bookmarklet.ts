@@ -2,6 +2,7 @@
 // Closure variables (__TROVE_SUBMIT__ etc.) are defined in the wrapping scope
 // constructed by net/app.ts bookmarkletHref()
 import { showPanel } from './panel';
+import { siteName } from './sitename';
 
 declare var __TROVE_SUBMIT__: string;
 declare var __TROVE_URL__: string;
@@ -13,6 +14,7 @@ declare var __TROVE_SEL__: string;
   const origin = new URL(submitBase).origin;
 
   showPanel({
+    name: siteName(new URL(submitBase).hostname),
     url: (typeof __TROVE_URL__ !== 'undefined' && __TROVE_URL__) || location.href,
     title: (typeof __TROVE_TITLE__ !== 'undefined' && __TROVE_TITLE__) || document.title || '',
     selection: (typeof __TROVE_SEL__ !== 'undefined' && __TROVE_SEL__) || '',

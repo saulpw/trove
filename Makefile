@@ -55,6 +55,7 @@ build: pull-links tags vocab
 	npx esbuild src/bookmarklet.ts --bundle --outfile=${BUILDDIR}/bookmarklet.js
 	npx esbuild src/net/app.ts --bundle --loader:.txt=text --outfile=${BUILDDIR}/app.js
 	npx esbuild src/net/submit.ts --bundle --outfile=${BUILDDIR}/submit.js
+	npx esbuild src/sitename-page.ts --bundle --outfile=${BUILDDIR}/sitename.js
 	cp src/_help.html src/_submit.html src/_privacy.html src/_plugin.html src/style.css src/net/net.css ${BUILDDIR}/
 	sed 's/BUILD_TIMESTAMP/$(shell date +%s)/' src/index.html > ${BUILDDIR}/index.html
 	python3 scripts/dedup_trove.py .links/trove-log.jsonl ${BUILDDIR}/trove.jsonl

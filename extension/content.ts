@@ -1,7 +1,9 @@
 import { showPanel } from '../src/panel';
-import { ext } from './auth';
+import { siteName } from '../src/sitename';
+import { ext, ORIGIN } from './auth';
 
 showPanel({
+  name: siteName(new URL(ORIGIN).hostname),
   url: location.href,
   title: document.title || '',
   selection: String(window.getSelection() || '').slice(0, 2000),
