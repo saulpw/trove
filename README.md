@@ -148,6 +148,20 @@ Issues are labeled `submission` (link/tag operations, processed by the GitHub Ac
 `bookmarklet-problem` (reports from the bookmarklet's "report a problem" link, read by hand).
 GitHub creates a missing label on first use; make one by hand if you want a specific color.
 
+### Browser extension
+
+`make extension` builds unpacked extensions into `_build/extension-chrome` and
+`_build/extension-firefox`.  They log in with `identity.launchWebAuthFlow` on the
+same OAuth web client as the site, so add their redirect URIs to that client's
+Authorized redirect URIs:
+
+- Chrome: `https://cehmdigkeelmelbpneanpmnmiaogionf.chromiumapp.org/`
+- Firefox: the URI shown in the extension popup (`identity.getRedirectURL()`)
+
+Chrome: chrome://extensions, Developer mode, Load unpacked.  Firefox:
+about:debugging, This Firefox, Load Temporary Add-on (gone after a restart until
+the add-on is signed).
+
 ### Google Drive (decentralized trove)
 
 The app under `src/net/` reads public Drive folders by API key and

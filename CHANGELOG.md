@@ -2,6 +2,10 @@
 
 ## 2026-12-03
 
+- A browser extension for Chrome and Firefox, first stage: it logs in to Google Drive with the browser's identity API and renews the login silently every 50 minutes and at browser start, logging each try, so a day of use shows whether staying logged in works in each browser.  Its popup has login, renew silently and check Drive buttons, and shows the redirect URI to register on the OAuth client.  Adding links comes next.
+
+---
+
 - The Drive-backed app moves from `/net/` to the site root, in the classic page layout.  "login"/"logout" in the header sign in to and out of Google Drive; "login" also comes back when the Google token lapses.  "follows", "aliases" and "share" sit beside "help"; "N unsent" shows only while changes wait.  The classic bookmarklet panel stays: Add opens `/submit` in a small window that saves the link to your Drive and closes, with a "login" link when needed.  The credentials row and "report a problem" are gone from the panel.
 - Dropped the explanatory copy the `/net` app had: the read-only note, email and rate-limit warnings, hints, the help page's `/net` section, and the draft `/net` privacy and terms pages.  Notices and errors are shorter.  Help no longer describes card editing, tag editing, embedded credentials or `_favs`/`_peeves`.
 - Removed the username/password frontend (`frontend.ts`, `auth.ts`, `addlink.ts`); the Netlify `auth` and `submit` functions stay for now.  The CSP header now covers the whole site.

@@ -1,0 +1,8 @@
+body { font: 13px system-ui, sans-serif; width: 420px; margin: 10px; color: #333; }
+.row { display: flex; gap: 6px; margin: 8px 0; }
+button { font: inherit; padding: 3px 8px; cursor: pointer; }
+label { display: block; color: #666; font-size: 11px; }
+input { width: 100%; box-sizing: border-box; font: 12px monospace; }
+ol { padding-left: 0; list-style: none; max-height: 300px; overflow-y: auto; }
+li { margin: 2px 0; }
+.err { color: #c22; }

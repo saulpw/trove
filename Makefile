@@ -1,6 +1,6 @@
 BUILDDIR := _build
 
-.PHONY: setup setup-worktrees serve add build typecheck test test-js test-csp test-net-ui test-real-drive dedup compact compact-fast extract-inbox import process-issues process-local fill-titles add-user remove-user list-users web-extract web-import pull-links push-links tags create-build-hook normalize-tags autotag rewrite-amazon probe-fixture probe-run vocab
+.PHONY: setup setup-worktrees serve add build typecheck test test-js test-csp test-net-ui test-real-drive dedup compact compact-fast extract-inbox import process-issues process-local fill-titles add-user remove-user list-users web-extract web-import pull-links push-links tags create-build-hook normalize-tags autotag rewrite-amazon probe-fixture probe-run vocab extension test-extension
 
 COUNT ?= 1
 
@@ -58,6 +58,18 @@ build: pull-links tags vocab
 	cp src/help.html src/submit.html src/privacy.html src/style.css src/net/net.css ${BUILDDIR}/
 	sed 's/BUILD_TIMESTAMP/$(shell date +%s)/' src/index.html > ${BUILDDIR}/index.html
 	python3 scripts/dedup_trove.py .links/trove-log.jsonl ${BUILDDIR}/trove.jsonl
+
+# Browser extension, unpacked: _build/extension-chrome and _build/extension-firefox
+extension:
+	for b in chrome firefox; do \
+		d=${BUILDDIR}/extension-$$b; mkdir -p $$d && \
+		npx esbuild extension/background.ts extension/popup.ts --bundle --outdir=$$d --log-level=warning && \
+		cp extension/popup.html extension/popup.css $$d/ && \
+		python3 scripts/extension_manifest.py $$b extension/manifest.json $$d/manifest.json || exit 1; \
+	done
+
+test-extension: extension
+	${PLAYWRIGHT_PY} tests/check_extension.py ${BUILDDIR}/extension-chrome
 
 # Write the dtrove Drive probe fixture: make probe-fixture PROBE_FIXTURE=~/git/trove/.meta/tmp/dtrove-probe-fixture
 PROBE_FIXTURE ?= ${BUILDDIR}/probe-fixture
