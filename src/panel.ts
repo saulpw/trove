@@ -32,11 +32,12 @@ export function showPanel(o: PanelOptions): void {
 
   const host = document.createElement('div');
   host.id = 'trove-bookmarklet-widget';
-  // Force host visible — some sites (e.g. Shopify) set display:none on generic divs
-  host.style.cssText = 'display:block!important;visibility:visible!important;';
+  // pinned on <html>: Substack's body scrolls, and Firefox skips painting fixed boxes placed far down it
+  host.style.cssText = ['display:block', 'visibility:visible', 'position:fixed', 'top:12px', 'right:12px', 'left:auto', 'bottom:auto',
+    'z-index:2147483647', 'margin:0', 'padding:0', 'transform:none', 'opacity:1'].map(d => `${d}!important`).join(';');
   // vimium etc. skip keys only when the retargeted activeElement looks editable
   host.setAttribute('contenteditable', 'true');
-  document.body.appendChild(host);
+  document.documentElement.appendChild(host);
   const shadow = host.attachShadow({ mode: 'closed' });
 
   // Use adoptedStyleSheets to bypass CSP restrictions (e.g. YouTube)
@@ -44,7 +45,6 @@ export function showPanel(o: PanelOptions): void {
   sheet.replaceSync(`
     * { box-sizing: border-box; margin: 0; padding: 0; }
     .panel {
-      position: fixed; top: 12px; right: 12px; z-index: 2147483647;
       width: 340px; background: #fff; color-scheme: light; border: 1px solid #ccc; border-radius: 8px;
       box-shadow: 0 4px 24px rgba(0,0,0,0.2); font-family: system-ui, sans-serif; font-size: 14px; color: #333;
     }

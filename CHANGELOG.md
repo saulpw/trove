@@ -2,6 +2,10 @@
 
 ## 2026-12-04
 
+- Extension and bookmarklet: the add panel was invisible on Substack in Firefox (the panel hung off the end of a 300,000px scrolling body, and Firefox skipped painting it).  The panel is now pinned to the window from `<html>`.
+
+---
+
 - Firefox extension: pressing Enter in the add panel did nothing (the panel's keystroke guard caught its own copy of each key and recursed until Firefox stopped it).  The panel now reports progress (opening your trove, waiting for the Google login window, writing to Drive), a failure puts a red ! on the toolbar button with the reason in its tooltip, and pages that refuse extensions get the panel in its own window instead of nothing.  Extension 0.5.  `make test-extension` also runs the extension in headless Firefox.
 
 ---
