@@ -582,6 +582,8 @@ async function main(): Promise<void> {
   takeFollowFragment();
   await engine.use(loggedOut);
   await engine.start();
+  // the site linkset changes with each deploy: list it on every load, not on the hourly schedule
+  if (!fake) void engine.checkNow(sourceId(siteLinks)).catch(() => {});
   initChannel();
   window.addEventListener('storage', e => { if (e.key === BUDGET_KEY) engine.resume(); });
   if (fake || google.user) await connect(false);

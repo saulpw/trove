@@ -58,6 +58,7 @@ build: pull-links tags vocab
 	npx esbuild src/sitename-page.ts --bundle --outfile=${BUILDDIR}/sitename.js
 	npx esbuild src/net/import.ts --bundle --outfile=${BUILDDIR}/import.js
 	cp src/_help.html src/_submit.html src/_privacy.html src/_import.html src/_site.jsonl src/llms.txt src/style.css src/net/net.css ${BUILDDIR}/
+	cp -r src/img ${BUILDDIR}/
 	sed 's/BUILD_TIMESTAMP/$(shell date +%s)/' src/index.html > ${BUILDDIR}/index.html
 	python3 scripts/dedup_trove.py .links/trove-log.jsonl ${BUILDDIR}/trove.jsonl
 	mkdir -p ${BUILDDIR}/ext && if [ -d extension/release ]; then cp -r extension/release/. ${BUILDDIR}/ext/; fi

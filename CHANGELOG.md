@@ -2,6 +2,11 @@
 
 ## 2026-12-03
 
+- The site's own links refresh on every page load; before, a browser that had seen them kept the old copy for up to an hour after a deploy.
+- goodlinks for Firefox shows the Firefox logo as its thumbnail (a Chromium logo is ready for the Chrome link).
+
+---
+
 - The site's own links (the Firefox extension, help, import, llms.txt) are now ordinary links tagged `goodlinks`, so a new visitor's front page starts with them instead of "No links."  The extension page is `/goodlinks/plugin`; `/_plugin` redirects there.  The privacy policy left the linkset (the footer links it).  `_` paths are only the site's internal pages now, never tags.
 
 ---
