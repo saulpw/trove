@@ -7,7 +7,7 @@ A simple static website to share lists of links at a public mnemonic url.  e.g. 
   - `index.html` - The site page (see `net/app.ts` below)
   - `_help.html` - Help page (`/_help`)
   - `_privacy.html` - Privacy policy page (`/_privacy`)
-  - `_site.jsonl` - The site's built-in linkset (trove.jsonl format, absolute goodlinks.pw URLs), followed first by every visitor (`withSite()` in `app.ts`; not under `?backend=fake`).  Its links carry `_` tags; `hideInternal()` in `model.ts` shows `_`-tagged links only when the filter names an `_` tag, so `/_plugin` (the extension's Web Store URL) is the `_plugin` tag view and the rest of the site never shows them.
+  - `_site.jsonl` - The site's built-in linkset (trove.jsonl format, absolute goodlinks.pw URLs), followed first by every visitor (`withSite()` in `app.ts`; not under `?backend=fake`).  Its links are ordinary links tagged `goodlinks` (plugin, help, import): the first cards a new visitor sees, pushed down as the visitor adds or follows links.  `_` paths are not tags: they are the site's internal pages with their own layout under the shared header and footer (`/_help`, `/_privacy`, `/_submit`, `/_import`, `/_follows`).  `/_plugin` redirects to `/goodlinks/plugin`.
   - `_import.html`, `net/import.ts` - `/_import`: a trove.jsonl file or pasted text, imported into the own trove (`troveToRecords` + `importLinks`, append-only open; a `login` link when silent login fails).
   - `llms.txt` - `/llms.txt`: for agents migrating a person's bookmarks (sources, conversion to trove.jsonl, the `/_import` step).
   - `style.css` - Frontend CSS styles

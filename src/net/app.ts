@@ -15,7 +15,7 @@ import { initAliasPanel } from './alias-panel';
 import { renderNetCards } from './cards';
 import { FOLLOWS_KEY, handOver, LocalFollows, NAMES_KEY, withVocab, type Follows } from './follows';
 import {
-  BASE, FOLLOWS_PATH, SITE_LINKS, VOCAB_PATH, appPath, hideInternal, expandFor, myVotes, nextVote, progress, ratingsOf, ratingsToVotes, saveFields,
+  BASE, FOLLOWS_PATH, SITE_LINKS, VOCAB_PATH, appPath, expandFor, myVotes, nextVote, progress, ratingsOf, ratingsToVotes, saveFields,
   sourceLabel, sourceLine, tagNames, tagsInUse, voteTags, type NetLink,
 } from './model';
 import { NAME_MAX, OwnTrove, ROTATION_CHECK_MS, type OwnOptions } from './own';
@@ -116,7 +116,7 @@ function renderLinks(): void {
   document.querySelector('h1')!.innerHTML = crumbs.join(' <span class="breadcrumb-sep">/</span> ');
   document.title = tagFilter.length ? `${tagFilter.join('/')} - ${siteName()}` : siteName();
 
-  const all = hideInternal(viewLinks(folded, tagFilter, { expand: expandFor(folded, follows.follows()), names: viaNames() }), tagFilter);
+  const all = viewLinks(folded, tagFilter, { expand: expandFor(folded, follows.follows()), names: viaNames() });
   names = tagNames(all);
   const period = $<HTMLSelectElement>('time-filter-select').value;
   const matched = searchLinks(filterLinksByTime(all, period), $<HTMLInputElement>('search-input').value);

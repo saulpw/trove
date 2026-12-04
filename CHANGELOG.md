@@ -2,6 +2,10 @@
 
 ## 2026-12-03
 
+- The site's own links (the Firefox extension, help, import, llms.txt) are now ordinary links tagged `goodlinks`, so a new visitor's front page starts with them instead of "No links."  The extension page is `/goodlinks/plugin`; `/_plugin` redirects there.  The privacy policy left the linkset (the footer links it).  `_` paths are only the site's internal pages now, never tags.
+
+---
+
 - The site ships its own small linkset (`/_site.jsonl`) that every visitor follows: the Firefox extension, help, import, llms.txt and the privacy policy.  Its links carry tags that start with `_`, which show only on `_` tag pages, so `/_plugin` is now an ordinary page of link cards and the front page is unchanged.
 - `/_import` imports a trove.jsonl file (or pasted text) into your own trove, keeping each link's date.
 - `/llms.txt` tells an agent how to migrate someone's bookmarks: where browsers and bookmark services keep or export them, the trove.jsonl format, and the `/_import` step.

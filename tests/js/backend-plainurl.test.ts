@@ -77,10 +77,10 @@ test('a plain URL may serve an ops file: gzipped passes through, uncompressed is
   }
 });
 
-test('the site linkset parses: every line a link, internal ones under _ tags', async () => {
+test('the site linkset parses: every line a link, all tagged goodlinks', async () => {
   const { readFileSync } = await import('node:fs');
   const lines = readFileSync('src/_site.jsonl', 'utf8').trim().split('\n');
   const recs = await troveToRecords(lines.join('\n'));
   assert.equal(recs.length, lines.length);
-  assert.ok(recs.every(r => r.tags.split(' ').some(t => t.startsWith('_'))));
+  assert.ok(recs.every(r => r.tags.split(' ').includes('goodlinks')));
 });

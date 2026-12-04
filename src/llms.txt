@@ -36,4 +36,4 @@ Skip duplicates by URL, and skip a browser's built-in bookmarks (its default "Ge
 
 - /_help: how browsing, tag paths and voting work
 - /_privacy: what is stored where
-- /_plugin: the browser extension
+- /goodlinks/plugin: the browser extension
