@@ -635,6 +635,20 @@ export class OwnTrove {
   }
 
   addLink(f: Fields<LinkRec>): LinkRec { return this.write<LinkRec>('link', f); }
+
+  /** Links made elsewhere, IDs kept (trove.jsonl's are content hashes): one this trove already holds is skipped.  -> how many were added */
+  importLinks(recs: readonly LinkRec[]): number {
+    let n = 0;
+    for (const r of recs) {
+      if (this.pub.recs.has(r.id)) continue;
+      const c = checkRecord(r, this.now());
+      if (!c.ok) continue;
+      this.pub.add(c.rec);
+      n++;
+    }
+    if (n) this.changed();
+    return n;
+  }
   save(f: Fields<SaveRec>): SaveRec { return this.write<SaveRec>('save', f); }
   vote(url: string, tag: string, v: Vote, title?: string): VoteRec { return this.write<VoteRec>('vote', { url, tag, v, title }); }
   alias(from: string, to: string, v: Vote): AliasRec { return this.write<AliasRec>('alias', { from, to, v }); }

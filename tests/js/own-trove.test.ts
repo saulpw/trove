@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import type { Rec } from '../../src/net/core/records';
 import { fold, liveEntries } from '../../src/net/core/fold';
 import { BackendError } from '../../src/net/backend/types';
+import { troveToRecords } from '../../src/net/backend/plainurl';
 import { checkPrivate, compactRecords, deviceId, foldPrivate, NAME_MAX, type KV, type PrivRec } from '../../src/net/own';
 import { account, device, followerView, memKV, urls } from './own-helpers';
 
@@ -216,4 +217,19 @@ test('nickname records: bad source ids, long or control-character names are drop
   for (const bad of [{ src: 'alice' }, { src: 'drive:' }, { src: 'drive:a b' }, { name: 'x'.repeat(NAME_MAX + 1) }, { name: 'a\u0007b' }, { name: 7 }]) {
     assert.equal(checkPrivate({ ...ok, ...bad }), null, JSON.stringify(bad));
   }
+});
+
+test('importLinks keeps trove.jsonl dates and skips what the trove holds', async () => {
+  const acct = account();
+  const me = await device(acct);
+  const recs = await troveToRecords([
+    '{"url": "https://a.example/", "added": "2023-01-29T18:32:37+00:00", "title": "A", "tags": "games retro"}',
+    '{"url": "https://b.example/", "added": "2023-02-01T00:00:00+00:00"}',
+  ].join('\n'));
+  assert.equal(me.importLinks(recs), 2);
+  assert.equal(me.importLinks(recs), 0);
+  await me.flush();
+  const a = me.records().find(r => r.type === 'link' && r.url === 'https://a.example/');
+  assert.equal(a?.ts, Date.parse('2023-01-29T18:32:37+00:00'));
+  assert.equal(me.pending(), 0);
 });

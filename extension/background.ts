@@ -1,5 +1,6 @@
 import { DriveBackend } from '../src/net/backend/drive';
 import { fetchAppConfig, type AppConfig } from '../src/net/backend/google';
+import { troveToRecords } from '../src/net/backend/plainurl';
 import type { Owner } from '../src/net/backend/types';
 import { addParams } from '../src/net/model';
 import { OwnTrove, type KV } from '../src/net/own';
@@ -34,20 +35,29 @@ async function stored(key: string): Promise<string[]> {
   return ((await ext.storage.local.get(key))[key] as string[] | undefined) ?? [];
 }
 
-/** Opens the own trove append-only (Google's window only if silent renewal fails), writes the link, and sends it. */
-async function add(fields: Record<string, string>): Promise<void> {
+/** The own trove append-only; Google's window only if silent renewal fails. */
+async function openOwn(): Promise<OwnTrove> {
   await ready;
+  return (own ??= await OwnTrove.openToAppend(owner, true, { storage: kv, queue: await idbQueue(queueDb(false)).catch(() => undefined) }));
+}
+
+/** A stalled flush logs in again once, then sends what waited. */
+async function flush(o: OwnTrove): Promise<void> {
+  try {
+    await o.flush();
+  } catch (e) {
+    if (!o.stalled) throw e;
+    await owner.reconnect();
+    await o.flush();
+  }
+}
+
+async function add(fields: Record<string, string>): Promise<void> {
   const link = addParams(`?${new URLSearchParams(fields)}`);
   if (!link) throw new Error('Not an http(s) link');
-  own ??= await OwnTrove.openToAppend(owner, true, { storage: kv, queue: await idbQueue(queueDb(false)).catch(() => undefined) });
-  own.addLink({ url: link.url, tags: link.tags, ...(link.title ? { title: link.title } : {}), ...(link.notes ? { desc: link.notes } : {}) });
-  try {
-    await own.flush();
-  } catch (e) {
-    if (!own.stalled) throw e;
-    await owner.reconnect();
-    await own.flush();
-  }
+  const o = await openOwn();
+  o.addLink({ url: link.url, tags: link.tags, ...(link.title ? { title: link.title } : {}), ...(link.notes ? { desc: link.notes } : {}) });
+  await flush(o);
   const used = new Set(await stored('usedTags'));
   for (const t of link.tags.split(' ').filter(Boolean)) used.add(t);
   await ext.storage.local.set({ usedTags: [...used] });
@@ -71,6 +81,16 @@ async function handle(msg: ExtMessage): Promise<unknown> {
         await add(msg.fields as Record<string, string>);
         await log('add', true, String((msg.fields as Record<string, string>).url));
         return { ok: true };
+      case 'import': {
+        const res = await siteFetch('/trove.jsonl');
+        if (!res.ok) throw new Error(`trove.jsonl HTTP ${res.status}`);
+        const recs = await troveToRecords(await res.text());
+        const o = await openOwn();
+        const n = o.importLinks(recs);
+        await flush(o);
+        await log('import', true, `${n} of ${recs.length} links`);
+        return null;
+      }
       case 'tags':
         return [...new Set([...await stored('siteTags'), ...await stored('usedTags')])];
       case 'site':

@@ -2,6 +2,10 @@
 
 ## 2026-12-03
 
+- The extension's options page can import the site's links into your own Drive trove ("import trove.saul.pw links"), keeping each link's original date.  It reads goodlinks.pw's `trove.jsonl` (887 of 888 links; one has no `http(s)://`).  Running it again adds nothing already imported.
+
+---
+
 - The browser extension adds links.  Its toolbar button (or Alt+Shift+T) opens the same panel as the bookmarklet on the current page, and Add saves straight to your Drive from the extension, with no new window unless Google needs you to log in again.  Tag autocomplete uses your follows' tags, picked up whenever you open goodlinks.pw, plus tags you've added with the extension.  The login log, renew and Drive check moved to the extension's options page.  The bookmarklet and extension share one panel module.
 
 ---
