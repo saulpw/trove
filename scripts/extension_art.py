@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Render the extension icons from extension/icon.svg, and the Web Store
-screenshot (1280x800: the panel over the help page) from a built site.
+screenshot (1280x800: the panel over the site's links, this build served as
+goodlinks.pw, following its own trove.jsonl) from a built site.
 
 usage: extension_art.py BUILD_DIR SCREENSHOT_OUT
 """
@@ -30,14 +31,21 @@ def main():
             page.close()
         srv, base = serve(build)
         try:
-            page = browser.new_page(viewport={"width": 1280, "height": 800})
-            page.goto(base + "/?backend=fake")
+            ctx = browser.new_context(viewport={"width": 1280, "height": 800})
+            ctx.route("https://goodlinks.pw/**", lambda r: r.fulfill(response=r.fetch(url=r.request.url.replace("https://goodlinks.pw", base))))
+            page = ctx.new_page()
+            page.goto("https://goodlinks.pw/_follows")
+            page.click("#site-follow")
+            page.goto("https://goodlinks.pw/")
+            page.locator("#links .link").nth(8).wait_for(timeout=20000)
             href = page.get_attribute("#bookmarklet", "href")
-            page.goto(base + "/help")
-            code = href[len("javascript:"):].replace("__TROVE_URL__=location.href", '__TROVE_URL__="https://goodlinks.pw/_help"')
+            code = (href[len("javascript:"):]
+                    .replace("__TROVE_URL__=location.href", '__TROVE_URL__="https://en.wikipedia.org/wiki/Memex"')
+                    .replace("__TROVE_TITLE__=document.title", '__TROVE_TITLE__="Memex - Wikipedia"'))
             page.evaluate(code)
-            page.keyboard.type("docs reference ")
+            page.keyboard.type("history hypertext ")
             page.screenshot(path=shot)
+            ctx.close()
         finally:
             srv.shutdown()
         browser.close()

@@ -37,12 +37,12 @@
     Access-Control-Allow-Origin = "*"
 
 [[redirects]]
-  from = "/help"
+  from = "/_help"
   to = "/help.html"
   status = 200
 
 [[redirects]]
-  from = "/submit"
+  from = "/_submit"
   to = "/submit.html"
   status = 200
 
@@ -52,7 +52,7 @@
   status = 200
 
 [[redirects]]
-  from = "/privacy"
+  from = "/_privacy"
   to = "/privacy.html"
   status = 200
 

@@ -9,7 +9,7 @@ declare var __TROVE_TITLE__: string;
 declare var __TROVE_SEL__: string;
 
 (function() {
-  const submitBase = (typeof __TROVE_SUBMIT__ !== 'undefined' && __TROVE_SUBMIT__) || location.origin + '/submit';
+  const submitBase = (typeof __TROVE_SUBMIT__ !== 'undefined' && __TROVE_SUBMIT__) || location.origin + '/_submit';
   const origin = new URL(submitBase).origin;
 
   showPanel({

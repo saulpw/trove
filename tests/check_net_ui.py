@@ -5,7 +5,7 @@ Serves _build as Netlify would (netlify.toml's headers and 200 rewrites),
 then drives Chromium through:
 signed-out follow, cold-start progress, connect, vote (root and tag page),
 save, the share panel and encryption rotation, the Google block notice, the
-bookmarklet panel handing off to the /submit popup, /submit's login link, unfollow, unsent changes surviving a reload (restored
+bookmarklet panel handing off to the /_submit popup, /_submit's login link, unfollow, unsent changes surviving a reload (restored
 from the queue, or sent by keepalive as the page closes), a
 vocabulary follow, "treat as..." aliases, alias suggestions, source
 nicknames, a lapsed token stalling saves until Reconnect, the unsent count
@@ -103,7 +103,7 @@ class Run:
 def check_csp(run):
     print("CSP header from netlify.toml on every page; no meta CSP")
     want = next(v for p, v in netlify_rules()[0] if p.match("/"))["Content-Security-Policy"]
-    for path in ["/", "/games/retro", "/submit", "/help", "/privacy"]:
+    for path in ["/", "/games/retro", "/_submit", "/_help", "/_privacy"]:
         res = run.page.goto(run.base + path + "?backend=fake")
         assert res.ok, path
         assert res.headers.get("content-security-policy") == want, path
@@ -194,7 +194,7 @@ def check(run):
     expect(pg.locator("#notice")).to_contain_text("20 min")
     run.shot("07-block-notice")
 
-    print("bookmarklet panel: Add opens /submit, which saves to Drive and closes")
+    print("bookmarklet panel: Add opens /_submit, which saves to Drive and closes")
     href = pg.get_attribute("#bookmarklet", "href")
     assert href.startswith("javascript:"), href
     other = run.ctx.new_page()
@@ -215,11 +215,11 @@ def check(run):
     expect(added).to_contain_text("yours", timeout=10000)
     expect(added.locator('.tag[data-tag="docs"]')).to_be_visible()
 
-    print("/submit logged out: the login link saves the link")
+    print("/_submit logged out: the login link saves the link")
     fresh = run.ctx.browser.new_context(viewport=DESKTOP)
     sub = fresh.new_page()
     run.watch(sub)
-    sub.goto(run.base + "/submit?backend=fake&url=https%3A%2F%2Fexample.com%2F&tags=x")
+    sub.goto(run.base + "/_submit?backend=fake&url=https%3A%2F%2Fexample.com%2F&tags=x")
     expect(sub.locator("#login")).to_be_visible(timeout=10000)
     run.shot("08b-submit-login", sub)
     sub.click("#login")

@@ -424,7 +424,7 @@ function extensionHref(): string {
 }
 
 function bookmarkletHref(): string {
-  const submit = `${location.origin}/submit${fake ? '?backend=fake' : ''}`;
+  const submit = `${location.origin}/_submit${fake ? '?backend=fake' : ''}`;
   return `javascript:void((function(){var __TROVE_SUBMIT__=${JSON.stringify(submit)},__TROVE_URL__=location.href,__TROVE_TITLE__=document.title,__TROVE_SEL__=(window.getSelection()||"").toString();${bookmarkletCode}})())`;
 }
 

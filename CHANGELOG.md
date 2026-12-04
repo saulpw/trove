@@ -2,6 +2,10 @@
 
 ## 2026-12-03
 
+- Help, privacy and the submit window move to `/_help`, `/_privacy` and `/_submit`, so tags named help, privacy or submit can be browsed.  Bookmarklets dragged before this need dragging again.
+
+---
+
 - Extension 0.3 is signed for Firefox and installable from goodlinks.pw (the header's "add to trove" on Firefox, or goodlinks.pw/_plugin).  It has a stand-in "link trove" icon.  goodlinks.pw/_plugin is the extension's page, with install links per browser.
 
 ---
