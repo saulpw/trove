@@ -2,6 +2,10 @@
 
 ## 2026-12-04
 
+- The header's "aliases" and "share" are gone: the aliases list (suggested and yours) and the encryption toggle live on the settings page.  "treat as…" in a tag menu still opens the one-tag popup.
+
+---
+
 - A settings page at `/_settings` (linked from the header) holds your profile and the follows list; `/_follows` redirects there.  Logged out, it says to log in for a name and follow link.
 - Your name is a published profile record: people who follow you see it as "via" on your links, unless they gave you a nickname.  Latest wins; an empty name clears it.
 - Light blue page, cream cards.

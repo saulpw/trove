@@ -63,7 +63,8 @@ header { flex-wrap: wrap; gap: 0.5rem; }
 
 .modal-body .check { display: flex; gap: 0.4rem; align-items: center; font-size: 13px; color: var(--color-text); }
 .modal-body .check input { width: auto; }
-#share-status { font-size: 13px; min-height: 1.2em; }
+#share-status { font-size: 13px; min-height: 1.2em; margin-top: 0.3rem; }
+#encrypt-row { margin-top: 0.5rem; display: flex; align-items: center; gap: 0.6rem; flex-wrap: wrap; font-size: var(--text-md); }
 .modal-panel { max-width: calc(100vw - 32px); }
 
 .submit-page {
@@ -84,8 +85,11 @@ header { flex-wrap: wrap; gap: 0.5rem; }
 }
 
 #alias-panel .modal-panel { width: 460px; max-height: calc(100vh - 120px); overflow-y: auto; }
-#alias-panel h3 { margin: 0.4rem 0 0; font-size: 14px; }
-#alias-panel .hint { margin: 0; font-size: 13px; }
+#settings-aliases h3 { margin: 0.6rem 0 0.2rem; font-size: 14px; }
+#settings-aliases .hint { margin: 0; font-size: 13px; }
+#settings-aliases .alias-group { background: var(--color-card); border-color: var(--color-border); }
+#settings-aliases .alias-acts button { font-size: var(--text-sm); padding: 0.15rem 0.5rem; }
+#aliases-status { font-size: 13px; min-height: 1.2em; }
 .alias-group { border: 1px solid var(--color-border-light); border-radius: 6px; padding: 0.5rem 0.6rem; margin: 0.4rem 0; display: flex; flex-direction: column; gap: 0.35rem; }
 .alias-state, .alias-why { color: var(--color-text-muted); font-size: 12px; }
 .alias-cands { display: flex; flex-direction: column; gap: 0.15rem; }

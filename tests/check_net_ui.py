@@ -4,7 +4,7 @@
 Serves _build as Netlify would (netlify.toml's headers and 200 rewrites),
 then drives Chromium through:
 signed-out follow, cold-start progress, connect, vote (root and tag page),
-save, the share panel and encryption rotation, the Google block notice, the
+save, the follow link and encryption rotation in settings, the Google block notice, the
 bookmarklet panel handing off to the /_submit popup, /_submit's login link, unfollow, unsent changes surviving a reload (restored
 from the queue, or sent by keepalive as the page closes), a
 vocabulary follow, "treat as..." aliases, alias suggestions, source
@@ -194,20 +194,20 @@ def check(run):
     assert votes == ["games-1", "roguelike-1"], votes
     run.shot("05-tag-page")
 
-    print("share panel and encryption rotation")
-    pg.click("#share-btn")
-    link = pg.input_value("#share-link")
+    print("follow link and encryption rotation in settings")
+    pg.click('a[data-nav="/_settings"]')
+    link = pg.input_value("#my-follow-link")
     assert "#follow=fake-published-folder" in link, link
-    pg.click("#share-copy")
+    pg.click("#my-follow-copy")
     expect(pg.locator("#share-status")).to_have_text("Copied.")
     pg.check("#share-encrypt")
-    expect(pg.locator("#share-rotate")).to_be_visible()
+    expect(pg.locator("#share-rotate-go")).to_be_visible()
     run.shot("06-share-panel")
     pg.click("#share-rotate-go")
     expect(pg.locator("#share-status")).to_have_text("Moved.", timeout=10000)
-    rotated = pg.input_value("#share-link")
+    rotated = pg.input_value("#my-follow-link")
     assert rotated != link and "." in rotated.split("#follow=")[1], rotated
-    pg.click("#share-close")
+    pg.go_back()
 
     print("Google block notice")
     pg.evaluate("""async () => {
@@ -316,16 +316,18 @@ def check(run):
     assert run.own("o.records().some(r => r.type === 'alias' && r.from === 'archive' && r.to === 'library' && r.v === 1)")
     pg.click("#alias-close")
 
-    print("suggestions panel: accept a follow's alias")
-    pg.click("#aliases-btn")
-    maps = panel.locator('.alias-group[data-from="maps"]')
+    print("aliases in settings: accept a follow's alias")
+    pg.click('a[data-nav="/_settings"]')
+    section = pg.locator("#settings-aliases")
+    maps = section.locator('.alias-group[data-from="maps"]')
     expect(maps).to_contain_text("fake-bob-folder maps it")
-    expect(panel.locator('.alias-group[data-from="archive"]')).to_contain_text("library (your alias)")
+    expect(section.locator('.alias-group[data-from="archive"]')).to_contain_text("library (your alias)")
+    maps.scroll_into_view_if_needed()
     run.shot("10-alias-suggestions")
     maps.locator('input[value="geography"]').check()
     maps.locator('[data-act="alias-save"]').click()
-    expect(panel.locator('.alias-group[data-from="maps"]')).to_contain_text("geography (your alias)")
-    pg.click("#alias-close")
+    expect(pg.locator("#aliases-status")).to_contain_text("maps now also shows under")
+    expect(section.locator('.alias-group[data-from="maps"]')).to_contain_text("geography (your alias)")
     pg.evaluate("() => window.troveNet.own().flush()")
     pg.goto(run.base + "/geography?backend=fake")
     expect(run.card("https://www.openstreetmap.org/")).to_be_visible(timeout=10000)
@@ -367,12 +369,8 @@ def check(run):
         run.shot("13-phone-root")
         pg.click('a[data-nav="/_settings"]')
         run.shot("14-phone-follows")
-        pg.click("#share-btn")
-        run.shot("15-phone-share")
-        pg.click("#share-close")
-        pg.click("#aliases-btn")
+        pg.locator("#settings-aliases").scroll_into_view_if_needed()
         run.shot("16-phone-aliases")
-        pg.click("#alias-close")
         pg.set_viewport_size(DESKTOP)
 
     print("unsent changes survive a reload: kept on the device, written after reopening")

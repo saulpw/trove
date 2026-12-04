@@ -275,6 +275,8 @@ function renderProfile(): void {
   const link = own ? own.followLink(appBase()) : mine ? formatFollow(mine, appBase()) : '';
   $('my-follow').hidden = !link;
   $<HTMLInputElement>('my-follow-link').value = link;
+  $('encrypt-row').hidden = !own;
+  if (own && $('share-rotate-go').hidden) $<HTMLInputElement>('share-encrypt').checked = own.encrypted;
   $('profile-login').hidden = !!own;
   $('name-form').hidden = !own;
   const input = $<HTMLInputElement>('name-input');
@@ -380,7 +382,6 @@ function renderHeader(): void {
   if (own) rememberOwn(own);
   $('connect-btn').hidden = !backend?.owner || (!!own && !own.stalled);
   $('connect-btn').textContent = connecting ? 'logging in…' : 'login';
-  $('share-btn').hidden = !own;
   $('account').hidden = !own;
   $('signout-btn').hidden = !own;
   $('account').textContent = own?.account.email ?? '';
@@ -405,15 +406,6 @@ function render(): void {
   aliasUi.render();
 }
 
-function renderShare(): void {
-  const o = own;
-  if (!o) return;
-  $<HTMLInputElement>('share-link').value = o.followLink(appBase());
-  $<HTMLInputElement>('share-encrypt').checked = o.encrypted;
-  $('share-rotate').hidden = true;
-  $('share-status').textContent = '';
-}
-
 async function rotate(): Promise<void> {
   const o = needOwn('publish');
   if (!o) return;
@@ -421,7 +413,8 @@ async function rotate(): Promise<void> {
   $('share-status').textContent = 'Moving…';
   try {
     await o.rotate(encrypt);
-    renderShare();
+    $('share-rotate-go').hidden = true;
+    renderProfile();
     $('share-status').textContent = 'Moved.';
   } catch (e) {
     $('share-status').textContent = (e as Error).message;
@@ -439,13 +432,11 @@ async function copy(input: HTMLInputElement, report: (msg: string) => void): Pro
 }
 
 function initShare(): void {
-  const panel = $('share-panel');
-  $('share-btn').addEventListener('click', e => { e.preventDefault(); renderShare(); panel.hidden = false; });
-  $('share-close').addEventListener('click', () => { panel.hidden = true; });
-  panel.addEventListener('click', e => { if (e.target === panel) panel.hidden = true; });
-  $('share-copy').addEventListener('click', () => { void copy($<HTMLInputElement>('share-link'), msg => { $('share-status').textContent = msg; }); });
+  const status = (msg: string) => { $('share-status').textContent = msg; };
+  $('my-follow-copy').addEventListener('click', () => { void copy($<HTMLInputElement>('my-follow-link'), status); });
   $('share-encrypt').addEventListener('change', () => {
-    $('share-rotate').hidden = $<HTMLInputElement>('share-encrypt').checked === own?.encrypted;
+    $('share-rotate-go').hidden = $<HTMLInputElement>('share-encrypt').checked === own?.encrypted;
+    status('');
   });
   $('share-rotate-go').addEventListener('click', () => { void rotate(); });
 }
@@ -597,7 +588,7 @@ function resetDemo(): void {
 
 function wire(): void {
   applySiteName();
-  aliasUi = initAliasPanel({ folded: () => folded, own: () => own, follows: () => follows, tagNames: () => names });
+  aliasUi = initAliasPanel({ folded: () => folded, own: () => own, follows: () => follows, tagNames: () => names, onSettings: onSettingsPage });
   setTagHost({
     menuExtras: tag => aliasUi.menuItem(tag),
     pageTags: filters,
@@ -661,7 +652,6 @@ function wire(): void {
   $('demo-reset').hidden = !fake;
   $('demo-reset').addEventListener('click', e => { e.preventDefault(); resetDemo(); });
   initShare();
-  $('my-follow-copy').addEventListener('click', () => { void copy($<HTMLInputElement>('my-follow-link'), say); });
 }
 
 async function main(): Promise<void> {

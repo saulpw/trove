@@ -12,6 +12,7 @@ export interface AliasHost {
   own(): OwnTrove | null;
   follows(): Follows;
   tagNames(): string[];
+  onSettings(): boolean;
 }
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string): T => document.getElementById(id) as T;
@@ -29,48 +30,45 @@ function renderGroup(g: AliasGroup, signedIn: boolean): string {
   </div>`;
 }
 
-/** The aliases panel: every suggestion and own alias, or one tag when opened from a tag menu. */
+/** Aliases: every suggestion and own alias in the settings section, one tag in the "treat as…" popup from a tag menu. */
 export function initAliasPanel(host: AliasHost): { menuItem(tag: string): string; render(): void } {
   const panel = $('alias-panel');
-  let only: string | null = null;
-  let shown = '';
+  let only = '';
+  const shown = new Map<HTMLElement, string>();
 
-  const status = (msg: string): void => { $('alias-status').textContent = msg; };
-
-  function render(): void {
-    if (panel.hidden) return;
-    const f = host.folded();
-    const follows = host.follows().follows();
-    const names = host.follows().names();
-    const signedIn = !!host.own();
-    $('alias-title').textContent = only ? `Treat ${only} as…` : 'Tag aliases';
-    let html: string;
-    if (only) {
-      html = renderGroup(tagGroup(f, follows, names, only), signedIn);
-    } else {
-      const sugg = suggestionGroups(f, follows, names);
-      const mine = ownGroups(f, follows, names);
-      html = `<h3>Suggested</h3>${sugg.map(g => renderGroup(g, signedIn)).join('') || '<p class="hint">None.</p>'}`
-        + `<h3>Yours</h3>${mine.map(g => renderGroup(g, signedIn)).join('') || '<p class="hint">None.</p>'}`;
-    }
-    if (html === shown) return;
-    shown = html;
-    $('alias-groups').innerHTML = html;
-    for (const input of $('alias-groups').querySelectorAll<HTMLInputElement>('.alias-other')) {
+  function fill(box: HTMLElement, html: string): void {
+    if (shown.get(box) === html) return;
+    shown.set(box, html);
+    box.innerHTML = html;
+    for (const input of box.querySelectorAll<HTMLInputElement>('.alias-other')) {
       initAutocomplete(input, input.nextElementSibling as HTMLElement, host.tagNames);
     }
   }
 
-  function open(tag: string | null): void {
-    only = tag;
-    shown = '';
-    status('');
-    panel.hidden = false;
-    render();
-    $('alias-groups').querySelector<HTMLInputElement>(tag ? '.alias-other' : 'button')?.focus();
+  function render(): void {
+    const f = host.folded();
+    const follows = host.follows().follows();
+    const names = host.follows().names();
+    const signedIn = !!host.own();
+    if (!panel.hidden) fill($('alias-groups'), renderGroup(tagGroup(f, follows, names, only), signedIn));
+    if (!host.onSettings()) return;
+    const sugg = suggestionGroups(f, follows, names);
+    const mine = ownGroups(f, follows, names);
+    fill($('settings-aliases'), `<h3>Suggested</h3>${sugg.map(g => renderGroup(g, signedIn)).join('') || '<p class="hint">None.</p>'}`
+      + `<h3>Yours</h3>${mine.map(g => renderGroup(g, signedIn)).join('') || '<p class="hint">None.</p>'}`);
   }
 
-  function act(el: HTMLElement): void {
+  function open(tag: string): void {
+    only = tag;
+    shown.delete($('alias-groups'));
+    $('alias-title').textContent = `Treat ${tag} as…`;
+    $('alias-status').textContent = '';
+    panel.hidden = false;
+    render();
+    $('alias-groups').querySelector<HTMLInputElement>('.alias-other')?.focus();
+  }
+
+  function act(el: HTMLElement, status: (msg: string) => void): void {
     const o = host.own();
     const box = el.closest<HTMLElement>('.alias-group');
     if (!o || !box) return;
@@ -108,12 +106,17 @@ export function initAliasPanel(host: AliasHost): { menuItem(tag: string): string
   };
   $('links').addEventListener('click', onMenuClick);
   $('tag-sidebar').addEventListener('click', onMenuClick);
-  $('aliases-btn').addEventListener('click', e => { e.preventDefault(); open(null); });
   $('alias-close').addEventListener('click', () => { panel.hidden = true; });
   panel.addEventListener('click', e => {
     if (e.target === panel) { panel.hidden = true; return; }
     const el = (e.target as HTMLElement).closest<HTMLElement>('button[data-act]');
-    if (el) act(el);
+    if (el) act(el, msg => { $('alias-status').textContent = msg; });
+  });
+  $('settings-aliases').addEventListener('click', e => {
+    const el = (e.target as HTMLElement).closest<HTMLElement>('button[data-act]');
+    if (!el) return;
+    e.stopPropagation();
+    act(el, msg => { $('aliases-status').textContent = msg; });
   });
 
   return {
