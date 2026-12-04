@@ -9,6 +9,10 @@
         {
           "version": "0.4",
           "update_link": "https://goodlinks.pw/ext/trove-0.4.xpi"
+        },
+        {
+          "version": "0.5",
+          "update_link": "https://goodlinks.pw/ext/trove-0.5.xpi"
         }
       ]
     }
