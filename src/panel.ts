@@ -16,6 +16,7 @@ export interface PanelOptions {
   tags(): Promise<string[]>;
   /** resolves true to close the panel, false to keep it open (after an error) */
   submit(f: PanelFields, status: PanelStatus): Promise<boolean>;
+  onClose?(): void;
 }
 
 export function showPanel(o: PanelOptions): void {
@@ -101,13 +102,13 @@ export function showPanel(o: PanelOptions): void {
   ($('tw-tags') as HTMLInputElement).focus();
 
   const keyGuard = new AbortController();
-  const closeWidget = () => { keyGuard.abort(); host.remove(); };
+  const closeWidget = () => { keyGuard.abort(); host.remove(); o.onClose?.(); };
 
   // window capture runs before page document-capture listeners; composed:false clone stays in the shadow
   for (const type of ['keydown', 'keyup', 'keypress']) {
     window.addEventListener(type, (e) => {
       const ke = e as KeyboardEvent;
-      if (!ke.composedPath().includes(host)) return;
+      if (!ke.isTrusted || !ke.composedPath().includes(host)) return;
       ke.stopPropagation();
       const clone = new KeyboardEvent(ke.type, {
         key: ke.key, code: ke.code, location: ke.location, repeat: ke.repeat, isComposing: ke.isComposing,

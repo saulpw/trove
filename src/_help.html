@@ -107,6 +107,13 @@
         <li>Keystrokes typed into the panel stay in the panel, so the page's own keyboard shortcuts don't fire, and keyboard extensions like Vimium treat the panel as a text field (a page that grabs keys at the window level before the bookmarklet loads can still see them)</li>
         <li>Clicking Add opens a small <span data-site>trove</span> window that saves the link.</li>
       </ul>
+
+      <h3 id="help-extension">Browser extension</h3>
+      <p>On Firefox and Chrome the header's <strong>"add to <span data-site>trove</span>"</strong> installs an extension instead.  Its toolbar button (or Alt+Shift+T) opens the same panel on the page; Add saves straight to your Google Drive, and the panel says what it is doing (opening your trove, waiting for the Google login window, writing to Drive).</p>
+      <ul>
+        <li>Pages that refuse extensions (browser settings pages, the add-on store, the PDF viewer) get the panel in its own small window instead</li>
+        <li>When something fails, the toolbar button shows a red <strong>!</strong> until the next success; hover it for the reason.  The extension's options page logs every add and login.</li>
+      </ul>
     </div>
   </div>
 

@@ -52,15 +52,36 @@ async function flush(o: OwnTrove): Promise<void> {
   }
 }
 
-async function add(fields: Record<string, string>): Promise<void> {
+async function add(fields: Record<string, string>, progress: (text: string) => void): Promise<void> {
   const link = addParams(`?${new URLSearchParams(fields)}`);
   if (!link) throw new Error('Not an http(s) link');
-  const o = await openOwn();
-  o.addLink({ url: link.url, tags: link.tags, ...(link.title ? { title: link.title } : {}), ...(link.notes ? { desc: link.notes } : {}) });
-  await flush(o);
+  tokens.onInteractive = () => progress('Waiting for the Google login window...');
+  try {
+    progress('Opening your trove...');
+    const o = await openOwn();
+    o.addLink({ url: link.url, tags: link.tags, ...(link.title ? { title: link.title } : {}), ...(link.notes ? { desc: link.notes } : {}) });
+    progress('Writing to Drive...');
+    await flush(o);
+  } finally {
+    tokens.onInteractive = null;
+  }
   const used = new Set(await stored('usedTags'));
   for (const t of link.tags.split(' ').filter(Boolean)) used.add(t);
   await ext.storage.local.set({ usedTags: [...used] });
+}
+
+/** A failure shows as ! on the toolbar button, its message in the button's tooltip, until something succeeds. */
+async function result(kind: string, ok: boolean, detail: string): Promise<void> {
+  await log(kind, ok, detail);
+  await ext.action.setBadgeText({ text: ok ? '' : '!' });
+  await ext.action.setTitle({ title: ok ? 'add to goodlinks' : `goodlinks ${kind} failed: ${detail}` });
+  if (!ok) await ext.action.setBadgeBackgroundColor({ color: '#c22' });
+}
+
+/** The page refused the panel (about:, the add-on store, PDF viewer): the panel opens in its own window instead. */
+async function addWindow(url: string, title: string, why: string): Promise<void> {
+  await log('open', false, `${url || 'this page'}: ${why}; opened the add window`);
+  await ext.windows.create({ url: ext.runtime.getURL(`add.html?${new URLSearchParams({ url, title })}`), type: 'popup', width: 380, height: 480 });
 }
 
 async function renew(kind: string): Promise<void> {
@@ -77,10 +98,9 @@ async function renew(kind: string): Promise<void> {
 async function handle(msg: ExtMessage): Promise<unknown> {
   try {
     switch (msg.type) {
-      case 'add':
-        await add(msg.fields as Record<string, string>);
-        await log('add', true, String((msg.fields as Record<string, string>).url));
-        return { ok: true };
+      case 'panel-failed':
+        await addWindow(String(msg.url ?? ''), String(msg.title ?? ''), String(msg.error));
+        return null;
       case 'import': {
         const res = await siteFetch('/trove.jsonl');
         if (!res.ok) throw new Error(`trove.jsonl HTTP ${res.status}`);
@@ -100,7 +120,7 @@ async function handle(msg: ExtMessage): Promise<unknown> {
       case 'login': {
         const s = await login(true, tokens.hint);
         await tokens.load();
-        await log('login', true, s.email);
+        await result('login', true, s.email);
         return null;
       }
       case 'renew':
@@ -114,7 +134,7 @@ async function handle(msg: ExtMessage): Promise<unknown> {
       }
     }
   } catch (e) {
-    await log(msg.type, false, (e as Error).message);
+    await result(msg.type, false, (e as Error).message);
     return { ok: false, error: (e as Error).message };
   }
   return null;
@@ -127,8 +147,19 @@ ext.runtime.onMessage.addListener((msg, _sender, reply) => {
   void handle(msg).then(reply);
   return true;
 });
+ext.runtime.onConnect.addListener(port => {
+  if (port.name !== 'add') return;
+  const post = (m: unknown) => { try { port.postMessage(m); } catch { /* the panel closed */ } };
+  port.onMessage.addListener(m => {
+    const fields = m as Record<string, string>;
+    add(fields, progress => post({ progress }))
+      .then(() => { post({ ok: true }); return result('add', true, fields.url); },
+        e => { post({ ok: false, error: (e as Error).message }); return result('add', false, `${fields.url}: ${(e as Error).message}`); })
+      .catch(() => {});
+  });
+});
 ext.action.onClicked.addListener(tab => {
-  if (tab.id === undefined) return;
-  ext.scripting.executeScript({ target: { tabId: tab.id }, files: ['content.js'] })
-    .catch(e => log('open', false, `${tab.url ?? 'this page'}: ${(e as Error).message}`));
+  const open = tab.id === undefined ? Promise.reject(new Error('no tab'))
+    : ext.scripting.executeScript({ target: { tabId: tab.id }, files: ['content.js'] });
+  open.catch(e => addWindow(tab.url ?? '', tab.title ?? '', (e as Error).message)).catch(() => {});
 });

@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "goodlinks",
-  "version": "0.4",
+  "version": "0.5",
   "description": "Add links to goodlinks.",
   "icons": {
     "16": "icon-16.png",

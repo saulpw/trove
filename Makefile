@@ -73,8 +73,8 @@ build: pull-links tags vocab
 extension:
 	for b in chrome firefox; do \
 		d=${BUILDDIR}/extension-$$b; mkdir -p $$d && \
-		npx esbuild extension/background.ts extension/content.ts extension/site.ts extension/options.ts --bundle --outdir=$$d --log-level=warning && \
-		cp extension/options.html extension/options.css extension/icon-*.png $$d/ && \
+		npx esbuild extension/background.ts extension/content.ts extension/add.ts extension/site.ts extension/options.ts --bundle --outdir=$$d --log-level=warning && \
+		cp extension/options.html extension/add.html extension/options.css extension/icon-*.png $$d/ && \
 		python3 scripts/extension_manifest.py $$b extension/manifest.json $$d/manifest.json || exit 1; \
 	done
 
@@ -99,6 +99,7 @@ extension-art: build
 
 test-extension: extension
 	${PLAYWRIGHT_PY} tests/check_extension.py ${BUILDDIR}/extension-chrome
+	${PLAYWRIGHT_PY} tests/check_extension_firefox.py ${BUILDDIR}/extension-firefox
 
 # Write the dtrove Drive probe fixture: make probe-fixture PROBE_FIXTURE=~/git/trove/.meta/tmp/dtrove-probe-fixture
 PROBE_FIXTURE ?= ${BUILDDIR}/probe-fixture

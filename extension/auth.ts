@@ -61,6 +61,8 @@ export class ExtTokens implements TokenSource {
   user: GoogleUser | null = null;
   private s: Session | null = null;
   hint = '';
+  /** called before Google's window opens: the panel says what it waits on */
+  onInteractive: (() => void) | null = null;
 
   async load(): Promise<void> {
     this.s = await session();
@@ -84,11 +86,14 @@ export class ExtTokens implements TokenSource {
       return this.use(await login(false, this.hint));
     } catch (e) {
       if (!interactive) throw e;
-      return this.use(await login(true, this.hint));
+      return this.renew();
     }
   }
 
-  async renew(): Promise<string> { return this.use(await login(true, this.hint)); }
+  async renew(): Promise<string> {
+    this.onInteractive?.();
+    return this.use(await login(true, this.hint));
+  }
 
   drop(): void { if (this.s) this.s = { ...this.s, expiresAt: 0 }; }
 }
