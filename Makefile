@@ -1,6 +1,6 @@
 BUILDDIR := _build
 
-.PHONY: setup setup-worktrees serve add build typecheck test test-js test-csp test-net-ui test-real-drive dedup compact compact-fast extract-inbox import process-issues process-local fill-titles add-user remove-user list-users web-extract web-import pull-links push-links tags create-build-hook normalize-tags autotag rewrite-amazon probe-fixture probe-run vocab extension test-extension
+.PHONY: setup setup-worktrees serve add build typecheck test test-js test-csp test-net-ui test-real-drive dedup compact compact-fast extract-inbox import process-issues process-local fill-titles add-user remove-user list-users web-extract web-import pull-links push-links tags create-build-hook normalize-tags autotag rewrite-amazon probe-fixture probe-run vocab extension test-extension extension-release extension-firefox-sign extension-chrome-zip
 
 COUNT ?= 1
 
@@ -58,6 +58,7 @@ build: pull-links tags vocab
 	cp src/help.html src/submit.html src/privacy.html src/style.css src/net/net.css ${BUILDDIR}/
 	sed 's/BUILD_TIMESTAMP/$(shell date +%s)/' src/index.html > ${BUILDDIR}/index.html
 	python3 scripts/dedup_trove.py .links/trove-log.jsonl ${BUILDDIR}/trove.jsonl
+	mkdir -p ${BUILDDIR}/ext && if [ -d extension/release ]; then cp -r extension/release/. ${BUILDDIR}/ext/; fi
 
 # Browser extension, unpacked: _build/extension-chrome and _build/extension-firefox
 extension:
@@ -67,6 +68,21 @@ extension:
 		cp extension/options.html extension/options.css $$d/ && \
 		python3 scripts/extension_manifest.py $$b extension/manifest.json $$d/manifest.json || exit 1; \
 	done
+
+# Sign the Firefox build on AMO (unlisted) into extension/release/, and zip the Chrome Web Store build
+AMO_ENV ?= ${HOME}/git/trove/.meta/secrets/extension-stores-env
+EXT_VERSION = $(shell python3 -c 'import json; print(json.load(open("extension/manifest.json"))["version"])')
+extension-release: extension-firefox-sign extension-chrome-zip
+
+extension-firefox-sign: extension
+	python3 scripts/amo_sign.py ${AMO_ENV} ${BUILDDIR}/extension-firefox extension/release/trove-${EXT_VERSION}.xpi
+	python3 scripts/extension_updates.py extension/release
+
+extension-chrome-zip: extension
+	rm -f ${BUILDDIR}/trove-chrome-${EXT_VERSION}.zip
+	python3 scripts/extension_manifest.py chrome-store extension/manifest.json ${BUILDDIR}/extension-chrome/manifest.json
+	cd ${BUILDDIR}/extension-chrome && zip -qr ../trove-chrome-${EXT_VERSION}.zip .
+	python3 scripts/extension_manifest.py chrome extension/manifest.json ${BUILDDIR}/extension-chrome/manifest.json
 
 test-extension: extension
 	${PLAYWRIGHT_PY} tests/check_extension.py ${BUILDDIR}/extension-chrome

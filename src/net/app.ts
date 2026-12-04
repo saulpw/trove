@@ -23,6 +23,8 @@ import { CHANNEL, forgetAccount, IMPORTED_KEY, OWN_KEY, rememberedUser, remember
 import { SELF, SyncEngine, type FollowList, type SyncStatus } from './sync';
 
 const RATINGS_KEY = 'trove_ratings';
+const FIREFOX_EXTENSION = '/ext/trove.xpi';
+const CHROME_EXTENSION = '';
 const FAKE_DB = 'trove-net-fake';
 const SIGNED_OUT = 'signed-out';
 
@@ -413,6 +415,14 @@ async function signOut(): Promise<void> {
   location.href = href('');
 }
 
+/** The browser's extension install link, if it has one; other browsers get the bookmarklet. */
+function extensionHref(): string {
+  const ua = navigator.userAgent;
+  if (/Firefox\//.test(ua)) return FIREFOX_EXTENSION;
+  if (/Chrome\//.test(ua)) return CHROME_EXTENSION;
+  return '';
+}
+
 function bookmarkletHref(): string {
   const submit = `${location.origin}/submit${fake ? '?backend=fake' : ''}`;
   return `javascript:void((function(){var __TROVE_SUBMIT__=${JSON.stringify(submit)},__TROVE_URL__=location.href,__TROVE_TITLE__=document.title,__TROVE_SEL__=(window.getSelection()||"").toString();${bookmarkletCode}})())`;
@@ -521,6 +531,10 @@ function wire(): void {
   onClick('signout-btn', () => { void signOut(); });
   onClick('pending-btn', () => { void upload(true); });
   $<HTMLAnchorElement>('bookmarklet').href = bookmarkletHref();
+  const ext = extensionHref();
+  if (ext) $<HTMLAnchorElement>('get-extension').href = ext;
+  $('get-extension').hidden = !ext;
+  $('get-bookmarklet').hidden = !!ext;
   onClick('bookmarklet', () => {});
   $('demo-reset').hidden = !fake;
   $('demo-reset').addEventListener('click', e => { e.preventDefault(); resetDemo(); });

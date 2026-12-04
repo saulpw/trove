@@ -163,6 +163,14 @@ about:debugging, This Firefox, Load Temporary Add-on (gone after a restart until
 the add-on is signed).  The toolbar button or Alt+Shift+T opens the panel; the
 extension's options page has the login log and the redirect URI.
 
+Releases: Firefox signing needs `AMO_JWT_ISSUER` and `AMO_JWT_SECRET` (AMO
+Developer Hub → Manage API Keys, after accepting the distribution agreement)
+in `.meta/secrets/extension-stores-env`; `make extension-firefox-sign` signs
+unlisted and writes `extension/release/`, served at `/ext/` with `updates.json`
+for self-hosted updates.  `make extension-chrome-zip` builds the Web Store zip.
+The store assigns its own extension ID, so add that ID's
+`https://<id>.chromiumapp.org/` redirect URI to the OAuth client too.
+
 ### Google Drive (decentralized trove)
 
 The app under `src/net/` reads public Drive folders by API key and

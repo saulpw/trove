@@ -9,3 +9,4 @@ try {
   user = JSON.parse(localStorage.getItem(USER_KEY) ?? 'null')?.email ?? '';
 } catch { /* storage blocked */ }
 if (Array.isArray(tags) && tags.length) void ext.runtime.sendMessage({ type: 'site', tags, user });
+document.getElementById('get-extension')?.remove();

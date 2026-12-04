@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "trove",
-  "version": "0.2",
+  "version": "0.3",
   "description": "Add links to your trove.",
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA1QZJq+Si3VsHE39LfmsDxS/v05AnIRm4qXYbJbEDPxo6aMxGJvTqPwDQzB77wH5qz3bL3LLBEdVr+NZLc/4XnCg8K/uKEDMZI2ZeNcjac4Tsub+4m8qLtV7t56FeUANHNosmynqgIg108J+IwkugWzjrBQd+wGS3oF3a670Ct+DJZfHcRy4NRsQQEXaVtrNT3Gc8S1aTYRPThktGevQ54n32UV1kp78ydC7Y93Ddg/XUCVyJPdWo1Nbfh7RqF6RlUBLTuMvMoLRK4PdjmC459AuCojqvyUx/UH0Kdk3aK6Md7hhe/wuVoNA0q47ih8fBqap/ITS7sbwzGcEqLABfhwIDAQAB",
   "permissions": [
@@ -46,7 +46,14 @@
   "browser_specific_settings": {
     "gecko": {
       "id": "trove@goodlinks.pw",
-      "strict_min_version": "128.0"
+      "strict_min_version": "140.0",
+      "update_url": "https://goodlinks.pw/ext/updates.json",
+      "data_collection_permissions": {
+        "required": [
+          "browsingActivity",
+          "websiteContent"
+        ]
+      }
     }
   }
 }

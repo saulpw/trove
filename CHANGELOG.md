@@ -2,6 +2,10 @@
 
 ## 2026-12-03
 
+- The header's "add to trove" links to the extension on Firefox (a signed `.xpi` served from goodlinks.pw, with self-hosted updates) and, once its store listing exists, on Chrome.  Other browsers keep "Drag to bookmarks".  With the extension installed, the link goes away.  Extension 0.3 declares its data use for Firefox (`browsingActivity`, `websiteContent`) and needs Firefox 140.
+
+---
+
 - After you've logged in once, goodlinks.pw remembers your trove's folder and shows your links while logged out (or before the login finishes), read from the public folder and marked "via you".  Logging out forgets it.  The login link reads "logging in…" from the click until your trove has loaded, which can take a few seconds.
 
 ---

@@ -27,6 +27,11 @@
     Cache-Control = "max-age=3600"
 
 [[headers]]
+  for = "/ext/*.xpi"
+  [headers.values]
+    Content-Type = "application/x-xpinstall"
+
+[[headers]]
   for = "/bookmarklet.js"
   [headers.values]
     Access-Control-Allow-Origin = "*"
