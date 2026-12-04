@@ -2,6 +2,10 @@
 
 ## 2026-12-03
 
+- Extension 0.4 is named "goodlinks" (toolbar tooltip "add to goodlinks", options page, store listings), and its panel header reads "add to goodlinks".  Firefox 0.4 is signed; Firefox installs from goodlinks.pw update to it once it is deployed.
+
+---
+
 - The site calls itself by its hostname less the TLD: on goodlinks.pw it is "goodlinks" in the heading, page titles, "add to goodlinks", the help and privacy pages, and the add panel.  Elsewhere (localhost, an IP) it stays "trove".
 
 ---
