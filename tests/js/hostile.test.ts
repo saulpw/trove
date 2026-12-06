@@ -19,6 +19,7 @@ import { checkPrivate } from '../../src/net/own';
 import { storage } from '../../src/net/session';
 import { SyncEngine, POLICY } from '../../src/net/sync';
 import { fakeDriveFetch, KEY, newDrive, sharedFolder } from './backend-fakedrive';
+import { entryFor, fakeSite, INDEX_URL, indexBody, sibling } from './backend-fakesite';
 import { link, src, U } from './core-fixtures';
 import { TestClock, foldOf } from './sync-clock';
 
@@ -219,4 +220,54 @@ test('a ?backend=fake link reads and writes its own storage, never the real foll
   assert.equal(demo.getItem(FOLLOWS_KEY), null);
   new LocalFollows(demo).moveInto({ follows: () => [], names: () => new Map(), follow() {}, rename() {} } as never);
   assert.deepEqual(new LocalFollows(storage('')).follows().map(f => f.source), ['url:https://real.example/trove.jsonl']);
+});
+
+test('an index resolves only sibling published files: traversal, host, scheme, path, and query names are skipped and never fetched', async () => {
+  const good = await encodeOps([{ ...base, type: 'delete', url: 'https://a.example/' } as Rec]);
+  const e = await entryFor('ops-a.jsonl.gz', good);
+  const names = ['../ops-a.jsonl.gz', '%2e%2e/ops-a.jsonl.gz', '//evil.com/ops-a.jsonl.gz', 'https://evil/ops-a.jsonl.gz', 'x/ops-a.jsonl.gz',
+    'ops-a.jsonl.gz?x=1', 'ops-a.jsonl.gz#f', '/ops-a.jsonl.gz', 'ops-a.jsonl', 'index.jsonl', 'ops-a.jsonl.gz\n', ' ops-a.jsonl.gz', 'ops-ä.jsonl.gz'];
+  const site = fakeSite({ [INDEX_URL]: indexBody([...names.map(name => ({ ...e, name })), e]), [sibling('ops-a.jsonl.gz')]: good });
+  const srcT = { kind: 'url', url: INDEX_URL } as const;
+  const files = await site.plain.listSource(srcT);
+  assert.deepEqual(files.map(f => f.name), ['ops-a.jsonl.gz']);
+  await site.plain.readFile(srcT, files[0]);
+  assert.deepEqual(site.gets, [INDEX_URL, sibling('ops-a.jsonl.gz')]);
+});
+
+test('an index with too many files or too many bytes is toolarge; an oversized entry is refused before download', async () => {
+  const good = await encodeOps([{ ...base, type: 'delete', url: 'https://a.example/' } as Rec]);
+  const e = await entryFor('ops-a.jsonl.gz', good);
+  const srcT = { kind: 'url', url: INDEX_URL } as const;
+  const at = (i: number) => ({ ...e, name: `ops-${i}.jsonl.gz`, sha256: i.toString(16).padStart(8, '0').padEnd(64, '0') });
+  const many = fakeSite({ [INDEX_URL]: indexBody(Array.from({ length: LIMITS.files + 1 }, (_, i) => at(i))) });
+  await assert.rejects(many.plain.listSource(srcT), code('toolarge'));
+  const heavy = fakeSite({ [INDEX_URL]: indexBody([at(1), { ...at(2), size: LIMITS.sourceBytes }]) });
+  await assert.rejects(heavy.plain.listSource(srcT), code('toolarge'));
+  const big = fakeSite({ [INDEX_URL]: indexBody([{ ...e, size: LIMITS.compressedBytes + 1 }]), [sibling('ops-a.jsonl.gz')]: good });
+  const [f] = await big.plain.listSource(srcT);
+  await assert.rejects(big.plain.readFile(srcT, f), code('toolarge'));
+  await assert.rejects(big.plain.readFile(srcT, { ...f, size: 1 }), code('toolarge'), 'the listed entry counts, not the caller\'s');
+  assert.deepEqual(big.gets, [INDEX_URL]);
+});
+
+test('index entries with bad sizes, bad hashes, giant lines, junk lines, or __proto__ keys are skipped without effect', async () => {
+  const good = await encodeOps([{ ...base, type: 'delete', url: 'https://a.example/' } as Rec]);
+  const e = await entryFor('ops-a.jsonl.gz', good);
+  const srcT = { kind: 'url', url: INDEX_URL } as const;
+  const bad = [
+    ...[-1, 1.5, 2 ** 53, Number.MAX_VALUE, '12', null, NaN].map((size, i) => ({ ...e, name: `ops-s${i}.jsonl.gz`, size })),
+    { ...e, name: 'ops-h1.jsonl.gz', sha256: e.sha256.toUpperCase() },
+    { ...e, name: 'ops-h2.jsonl.gz', sha256: e.sha256.slice(0, 40) },
+    { ...e, name: 'ops-h3.jsonl.gz', sha256: e.sha256 + 'a' },
+    { ...e, name: 'ops-h4.jsonl.gz', sha256: 42 },
+    { ...e, name: 'ops-l1.jsonl.gz', pad: 'x'.repeat(20 * 1024) },
+    '{"name":"ops-j1.jsonl.gz"', '[]', 'null', '7', '"ops-j2.jsonl.gz"', 'not json at all',
+    `{"__proto__":${JSON.stringify({ ...e, name: 'ops-p1.jsonl.gz' })}}`,
+    `{"__proto__":{"polluted":true},"constructor":{"prototype":{"polluted":true}},${JSON.stringify({ ...e, name: 'ops-p2.jsonl.gz', sha256: 'b'.repeat(64) }).slice(1)}`,
+  ];
+  const site = fakeSite({ [INDEX_URL]: indexBody([...bad, e]) });
+  const files = await site.plain.listSource(srcT);
+  assert.deepEqual(files.map(f => f.name), ['ops-p2.jsonl.gz', 'ops-a.jsonl.gz'], 'own name/size/sha256 count; other keys are ignored');
+  assert.equal(({} as { polluted?: boolean }).polluted, undefined, 'Object.prototype untouched');
 });

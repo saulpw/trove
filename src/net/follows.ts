@@ -1,5 +1,5 @@
 import { checkRecord, newOpId, type Vote, type VoteRec } from './core/records';
-import { formatFollow, parseFollow, sourceId, type FollowTarget } from './core/share';
+import { formatFollow, parseFollow, sourceId, targetKey, type FollowTarget } from './core/share';
 import { cleanName, NAME_MAX, type KV } from './own';
 import type { FollowList } from './sync';
 
@@ -25,7 +25,7 @@ export interface Voter {
 
 /** `cur` plus a key and vocabulary mark from `t` when it has them. */
 function merged(cur: FollowTarget, t: FollowTarget): FollowTarget {
-  const out: FollowTarget = t.kind === 'drive' && t.key ? { ...t } : { ...cur };
+  const out: FollowTarget = targetKey(t) ? { ...t } : { ...cur };
   if (cur.vocab || t.vocab) out.vocab = true;
   return out;
 }

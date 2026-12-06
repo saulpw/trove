@@ -1,6 +1,6 @@
 BUILDDIR := _build
 
-.PHONY: setup setup-worktrees serve add build typecheck test test-js test-csp test-net-ui test-real-drive dedup compact compact-fast extract-inbox import process-issues process-local fill-titles add-user remove-user list-users web-extract web-import pull-links push-links deploy-links tags create-build-hook normalize-tags autotag rewrite-amazon probe-fixture probe-run vocab extension test-extension extension-release extension-firefox-sign extension-chrome-zip extension-art
+.PHONY: setup setup-worktrees serve add build typecheck test test-js test-csp test-net-ui test-real-drive test-real-nextcloud dedup compact compact-fast extract-inbox import process-issues process-local fill-titles add-user remove-user list-users web-extract web-import pull-links push-links deploy-links tags create-build-hook normalize-tags autotag rewrite-amazon probe-fixture probe-run trove-index vocab extension test-extension extension-release extension-firefox-sign extension-chrome-zip extension-art
 
 COUNT ?= 1
 
@@ -63,7 +63,7 @@ build: pull-links tags vocab
 	npx esbuild src/net/submit.ts --bundle --outfile=${BUILDDIR}/submit.js
 	npx esbuild src/sitename-page.ts --bundle --outfile=${BUILDDIR}/sitename.js
 	npx esbuild src/net/import.ts --bundle --outfile=${BUILDDIR}/import.js
-	cp src/_help.html src/_submit.html src/_privacy.html src/_import.html src/_site.jsonl src/llms.txt src/style.css src/net/net.css ${BUILDDIR}/
+	cp src/_help.html src/_submit.html src/_privacy.html src/_nextcloud.html src/_import.html src/_site.jsonl src/llms.txt src/style.css src/net/net.css ${BUILDDIR}/
 	cp -r src/img ${BUILDDIR}/
 	sed 's/BUILD_TIMESTAMP/$(shell date +%s)/' src/index.html > ${BUILDDIR}/index.html
 	python3 scripts/dedup_trove.py .links/trove-log.jsonl ${BUILDDIR}/trove.jsonl
@@ -113,6 +113,19 @@ probe-run: build
 	cp src/net/probe.html ${BUILDDIR}/
 	${PLAYWRIGHT_PY} scripts/probe_run.py ${FOLDER}
 
+# Index a folder of published files for a static host: make trove-index DIR=<dir>
+trove-index:
+	@test -n "${DIR}" || { echo "usage: make trove-index DIR=<folder of ops-*.jsonl.gz>"; exit 1; }
+	scripts/trove_index.py ${DIR}
+
+# Local Nextcloud for the Nextcloud tests (idempotent; Apache on :8080, data in ~/.cache/nextcloud)
+nextcloud-local:
+	scripts/nextcloud_local.sh
+
+# Nextcloud CORS spike against the local Nextcloud (scripts/nextcloud_local.sh)
+nextcloud-spike:
+	${PLAYWRIGHT_PY} scripts/nextcloud_spike.py
+
 # Type check TypeScript (no output)
 typecheck:
 	npx tsc --noEmit
@@ -141,6 +154,13 @@ test-real-drive: build
 	npx esbuild tests/real/realdrive.ts --bundle --outfile=${BUILDDIR}/realdrive.js
 	cp tests/real/realdrive.html ${BUILDDIR}/
 	${PLAYWRIGHT_PY} tests/check_real_drive.py ${BUILDDIR}
+
+# Opt-in: the real Nextcloud code against the local Nextcloud (scripts/nextcloud_local.sh)
+test-real-nextcloud: build
+	pgrep -x apache2 >/dev/null || ${MAKE} nextcloud-local
+	npx esbuild tests/real/realnc.ts --bundle --outfile=${BUILDDIR}/realnc.js
+	cp tests/real/realnc.html ${BUILDDIR}/
+	${PLAYWRIGHT_PY} tests/check_real_nextcloud.py ${BUILDDIR}
 
 # Deduplicate trove-log.jsonl (standalone)
 dedup:

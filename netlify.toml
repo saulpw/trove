@@ -52,6 +52,11 @@
   status = 200
 
 [[redirects]]
+  from = "/_nextcloud"
+  to = "/_nextcloud.html"
+  status = 200
+
+[[redirects]]
   from = "/_privacy"
   to = "/_privacy.html"
   status = 200

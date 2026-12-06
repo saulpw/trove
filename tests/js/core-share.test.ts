@@ -61,3 +61,20 @@ test('a vocabulary mark rides in the fragment and is not part of the source id',
   assert.deepEqual(parseFollow(`#follow=${FOLDER}&vocab=0`), { kind: 'drive', folderId: FOLDER });
   assert.equal(sourceId(t), 'url:https://trove.saul.pw/net/vocab/trove.jsonl.gz');
 });
+
+test('Nextcloud share links follow the share, keyed only through nc:', () => {
+  const t = { kind: 'nc', base: 'https://cloud.example.com/nextcloud', token: 'RMngbJ95oBmn3Mn' } as const;
+  for (const u of ['https://cloud.example.com/nextcloud/index.php/s/RMngbJ95oBmn3Mn', 'https://cloud.example.com/nextcloud/s/RMngbJ95oBmn3Mn/',
+    'nc:https://cloud.example.com/nextcloud/s/RMngbJ95oBmn3Mn']) {
+    assert.deepEqual(parseFollow(u), t, u);
+  }
+  for (const k of [t, { ...t, key: KEY }, { ...t, vocab: true } as const]) {
+    assert.deepEqual(parseFollow(formatFollow(k, APP)), k);
+  }
+  assert.equal(formatFollow({ ...t, key: KEY }, APP), `${APP}#follow=${encodeURIComponent(`nc:${t.base}/s/${t.token}.${KEY}`)}`);
+  assert.equal(sourceId({ ...t, key: KEY }), 'nc:https://cloud.example.com/nextcloud/s/RMngbJ95oBmn3Mn');
+  for (const bad of ['nc:https://cloud.example.com/x', 'nc:ftp://a.com/s/RMngbJ95oBmn3Mn',
+    'nc:https://a.com/s/short', `nc:https://a.com/s/RMngbJ95oBmn3Mn.${KEY}x`]) {
+    assert.equal(parseFollow(bad), null, bad);
+  }
+});

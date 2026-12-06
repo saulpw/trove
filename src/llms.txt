@@ -1,6 +1,6 @@
 # goodlinks
 
-> A link collection organized by tags.  Each person's links live in their own Google Drive; this site only shows them.  An agent can migrate a person's existing bookmarks by converting them to a trove.jsonl file, which the person imports at /_import.
+> A link collection organized by tags.  Each person's links live in their own Google Drive or Nextcloud; this site only shows them.  An agent can migrate a person's existing bookmarks by converting them to a trove.jsonl file, which the person imports at /_import.
 
 ## Migrating bookmarks
 
@@ -11,7 +11,7 @@
    - Pinboard: JSON export (`href`, `description`, `extended`, `tags`, `time`).
    - Pocket, Raindrop, Instapaper: CSV export (url, title, tags, time added).
 2. Convert each bookmark to one line of trove.jsonl (below).  Turn folder names into tags, and keep the tool's own tags.
-3. Give the file to the person.  They open https://goodlinks.pw/_import, log in with Google, choose the file, and press Import.  Importing the same file twice doesn't duplicate links.
+3. Give the file to the person.  They open https://goodlinks.pw/_import, log in (Google Drive or Nextcloud), choose the file, and press Import.  Importing the same file twice doesn't duplicate links.
 
 ## trove.jsonl
 
@@ -36,4 +36,5 @@ Skip duplicates by URL, and skip a browser's built-in bookmarks (its default "Ge
 
 - /_help: how browsing, tag paths and voting work
 - /_privacy: what is stored where
+- /_nextcloud: keeping a trove on Nextcloud instead of Google Drive (the webapppassword app, allowed origins, two ways to log in); walk a person through it when they want Nextcloud
 - /goodlinks/plugin: the browser extension

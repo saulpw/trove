@@ -1,4 +1,5 @@
 import type { GisDeps, GoogleUser } from './backend/google';
+import { NC_AUTH_KEY } from './backend/nextcloud';
 import type { KV } from './own';
 
 export const USER_KEY = 'trove-net-user';
@@ -40,6 +41,34 @@ export const TAGS_KEY = 'trove-net-follow-tags';
 /** The owner's own published folder, as a follow link: shown read-only while logged out. */
 export const OWN_KEY = 'trove-net-own';
 
+/** Where the owner's trove lives: Google Drive, or a Nextcloud reached by the webapppassword popup or a pasted app password. */
+export type Provider = { kind: 'google' } | { kind: 'nc'; base: string; mode: 'popup' | 'pasted' };
+
+export const PROVIDER_KEY = 'trove-net-provider';
+
+export function rememberedProvider(kv: KV | null): Provider | null {
+  try {
+    const p = JSON.parse(kv?.getItem(PROVIDER_KEY) || 'null') as Provider | null;
+    if (p?.kind === 'google') return { kind: 'google' };
+    if (p?.kind === 'nc' && typeof p.base === 'string' && /^https?:\/\//.test(p.base) && (p.mode === 'popup' || p.mode === 'pasted')) return { kind: 'nc', base: p.base, mode: p.mode };
+  } catch { /* none */ }
+  return null;
+}
+
+export function rememberProvider(kv: KV | null, p: Provider): void {
+  try { kv?.setItem(PROVIDER_KEY, JSON.stringify(p)); } catch { /* storage blocked */ }
+}
+
+const host = (base: string): string => { try { return new URL(base).host; } catch { return base; } };
+
+/** The settings page's line on where the trove lives and as whom. */
+export function providerLabel(p: Provider, who: string, expires?: number): string {
+  if (p.kind === 'google') return `Google Drive as ${who}`;
+  const at = `Nextcloud at ${host(p.base)} as ${who}`;
+  if (p.mode === 'pasted') return `${at}, app password`;
+  return `${at}, logged in through Nextcloud${expires ? ` until ${new Date(expires).toLocaleString()}` : ''}`;
+}
+
 /** Tags the owner and their follows use, left by the app for the add popup's autocomplete. */
 export function rememberTags(kv: KV | null, tags: readonly string[]): void {
   try { kv?.setItem(TAGS_KEY, JSON.stringify(tags)); } catch { /* storage full or blocked */ }
@@ -54,9 +83,9 @@ export function rememberedTags(kv: KV | null): string[] {
   }
 }
 
-/** Sign-out: what belongs to the account goes; the device ID and the signed-out follows stay. */
+/** Sign-out: what belongs to the account goes (the Nextcloud credentials too); the device ID and the signed-out follows stay. */
 export function forgetAccount(kv: KV | null): void {
-  for (const k of [USER_KEY, IMPORTED_KEY, TAGS_KEY, OWN_KEY]) {
+  for (const k of [USER_KEY, IMPORTED_KEY, TAGS_KEY, OWN_KEY, PROVIDER_KEY, NC_AUTH_KEY]) {
     try { kv?.setItem(k, ''); } catch { /* storage blocked */ }
   }
 }

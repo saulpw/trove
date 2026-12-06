@@ -3,7 +3,7 @@ import type { Backend } from './backend/types';
 import { addParams } from './model';
 import { OwnTrove, type OwnOptions } from './own';
 import { idbQueue, queueDb } from './queue';
-import { CHANNEL, rememberedUser, storage } from './session';
+import { CHANNEL, rememberedProvider, rememberedUser, storage } from './session';
 
 const $ = (id: string): HTMLElement => document.getElementById(id)!;
 
@@ -22,6 +22,15 @@ function showLogin(show: boolean): void {
   $('login').hidden = !show;
 }
 
+/** A refused app password can't be typed here; the main page takes it, and sends whatever this popup queued. */
+function pastedAgain(): boolean {
+  const p = rememberedProvider(kv);
+  if (p?.kind !== 'nc' || p.mode !== 'pasted') return false;
+  showLogin(false);
+  status(`Nextcloud refused the app password: enter it again on ${location.host}${own ? ', which sends this link' : ', then add the link again'}.`, 'err');
+  return true;
+}
+
 function added(): void {
   if (typeof BroadcastChannel !== 'undefined') new BroadcastChannel(CHANNEL).postMessage('own-changed');
   document.documentElement.dataset.added = '1';
@@ -37,6 +46,7 @@ async function flush(o: OwnTrove): Promise<void> {
     showLogin(false);
     added();
   } catch (e) {
+    if (o.stalled && pastedAgain()) return;
     showLogin(o.stalled);
     status(o.stalled ? 'Login expired.' : (e as Error).message, 'err');
   }
@@ -53,6 +63,7 @@ async function submit(interactive: boolean): Promise<void> {
   try {
     own ??= await OwnTrove.openToAppend(backend.owner, interactive, ownOpts);
   } catch (e) {
+    if (pastedAgain()) return;
     showLogin(true);
     status(interactive ? (e as Error).message : '', interactive ? 'err' : '');
     return;

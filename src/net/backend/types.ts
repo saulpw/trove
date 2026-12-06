@@ -22,7 +22,8 @@ export interface Reader {
   readFile(src: FollowTarget, file: FileMeta): Promise<Bytes>;
 }
 
-export interface Account { email: string; folderId: string }
+/** `target` is how followers reach the published folder when it isn't a Drive folder ID. */
+export interface Account { email: string; folderId: string; target?: FollowTarget }
 
 /** A private file last read or written, as the precondition for rewriting it. */
 export interface Held { id: string; sha256: string }

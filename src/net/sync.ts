@@ -4,7 +4,7 @@ import { BackendError, type Backend, type Bytes, type FileMeta } from './backend
 import { decodeOps, encodeOps, importKey } from './core/codec';
 import { fold, type Folded, type SourceOps } from './core/fold';
 import { LIMITS, type Rec } from './core/records';
-import { sourceId, type FollowTarget } from './core/share';
+import { sourceId, targetKey, type FollowTarget } from './core/share';
 
 const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
@@ -55,7 +55,7 @@ export interface FollowList {
   records?(): readonly Rec[];
 }
 
-const keyOf = (t: FollowTarget): string => (t.kind === 'drive' ? t.key ?? '' : '');
+const keyOf = targetKey;
 
 export interface SourceStatus {
   id: string;
@@ -347,7 +347,7 @@ export class SyncEngine {
   private async decode(s: Src, id: string, bytes: Bytes): Promise<void> {
     const t = s.state.target;
     try {
-      const key = id !== seedId(s.state.id) && t.kind === 'drive' && t.key ? await (s.key ??= importKey(t.key)) : undefined;
+      const key = id !== seedId(s.state.id) && targetKey(t) ? await (s.key ??= importKey(targetKey(t))) : undefined;
       const got = await decodeOps(bytes, key, this.clock.now());
       let held = got.records.length;
       for (const [fid, f] of s.files) if (fid !== id) held += f.records.length;

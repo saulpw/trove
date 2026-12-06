@@ -21,6 +21,26 @@
     </div>
   </header>
 
+  <div id="login-panel" hidden>
+    <p id="login-choice">Log in with <button id="login-google" type="button">Google Drive</button> <button id="login-nc" type="button">Nextcloud</button></p>
+    <div id="nc-login" hidden>
+      <label for="nc-server">Nextcloud server</label>
+      <input id="nc-server" type="text" autocomplete="url" spellcheck="false" placeholder="cloud.example.com">
+      <p class="hint">Your Nextcloud needs the webapppassword app, with this site among its allowed origins.  <a href="/_nextcloud">How to set it up</a></p>
+      <p id="nc-popup-row"><button id="nc-popup" type="button">Log in through Nextcloud</button> <span class="hint">Stays logged in for 24 hours, then asks again.</span></p>
+      <form id="nc-pasted">
+        <p class="hint">Or use an app password: create one in Nextcloud under Settings &gt; Security &gt; Devices &amp; sessions<span id="nc-security-wrap" hidden> (<a id="nc-security" href="#" target="_blank" rel="noopener noreferrer">open it</a>)</span>.  It never lapses; revoke it in Nextcloud any time.</p>
+        <div class="follow-row">
+          <input id="nc-login-name" type="text" autocomplete="username" spellcheck="false" placeholder="login name" aria-label="Nextcloud login name" required>
+          <input id="nc-password" type="password" autocomplete="off" placeholder="app password" aria-label="Nextcloud app password" required>
+          <button type="submit">Use app password</button>
+        </div>
+      </form>
+      <p class="hint">Either way, the login covers your whole Nextcloud account.  A Nextcloud user that holds only <code>trove/</code> limits what <span data-site>trove</span> can touch.</p>
+    </div>
+    <div id="login-status" role="status"></div>
+  </div>
+
   <div id="notice" role="status" hidden></div>
   <div id="progress" hidden>
     <progress id="progress-bar" max="1" value="0"></progress>
@@ -29,6 +49,7 @@
 
   <section id="settings-view" hidden>
     <h2>Profile</h2>
+    <p id="login-line" class="hint" hidden></p>
     <p id="profile-login" class="hint" hidden>Log in to set your name and get your follow link.</p>
     <form id="name-form" hidden>
       <label for="name-input">Name: shown as "via" on your links to people who follow you</label>
@@ -117,7 +138,7 @@
   <footer>
     <div><a href="/_help">help</a> | a <a href="https://saul.pw">saul.pw</a> project | <a href="/_privacy">privacy policy</a></div>
     <div><a id="demo-reset" href="#" hidden>reset demo</a></div>
-    <div id="version">v0.53</div>
+    <div id="version">v0.55</div>
   </footer>
 
   <script src="/app.js?BUILD_TIMESTAMP"></script>

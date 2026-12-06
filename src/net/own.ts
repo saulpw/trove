@@ -47,7 +47,7 @@ export interface NameRec { type: 'name'; id: string; ts: number; src: string; na
 export type PrivRec = FollowRec | SettingRec | NameRec;
 
 export const NAME_MAX = 40;
-const SOURCE_RE = /^(drive|url):\S+$/;
+const SOURCE_RE = /^(drive|url|nc):\S+$/;
 
 /** Trimmed nickname, or null when too long or carrying control characters. */
 export function cleanName(raw: unknown): string | null {
@@ -548,8 +548,8 @@ export class OwnTrove {
 
   /** What followers pass to `parseFollow`; carries the key when encrypted. */
   get target(): FollowTarget {
-    const t: FollowTarget = { kind: 'drive', folderId: this.account.folderId };
-    if (this.key) t.key = this.key;
+    const t: FollowTarget = { ...(this.account.target ?? { kind: 'drive', folderId: this.account.folderId }) };
+    if (this.key && t.kind !== 'url') t.key = this.key;
     return t;
   }
 

@@ -3,7 +3,7 @@ import type { Backend } from './backend/types';
 import { troveToRecords } from './backend/plainurl';
 import { OwnTrove } from './own';
 import { idbQueue, queueDb } from './queue';
-import { CHANNEL, rememberedUser, storage } from './session';
+import { CHANNEL, rememberedProvider, rememberedUser, storage } from './session';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string): T => document.getElementById(id) as T;
 
@@ -48,7 +48,13 @@ async function main(): Promise<void> {
   backend = await createBackend(location.search, rememberedUser(kv), kv);
   backend.warm?.();
   $('import-form').addEventListener('submit', e => { e.preventDefault(); void run(false).catch(err => status((err as Error).message)); });
-  $('login').addEventListener('click', e => { e.preventDefault(); void run(true).catch(err => status((err as Error).message)); });
+  $('login').addEventListener('click', e => {
+    e.preventDefault();
+    // a Nextcloud popup opens inside the click, before run() awaits the file
+    const p = rememberedProvider(kv);
+    const signing = p?.kind === 'nc' && p.mode === 'popup' && backend.owner ? backend.owner.reconnect() : Promise.resolve();
+    void signing.then(() => run(true)).catch(err => status((err as Error).message));
+  });
 }
 
 void main();

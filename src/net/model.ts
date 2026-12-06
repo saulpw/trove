@@ -63,7 +63,16 @@ export function sourceLabel(id: string, names?: ReadonlyMap<string, string>): st
     const f = id.slice(6);
     return f.length > 20 ? `${f.slice(0, 8)}…` : f;
   }
+  if (id.startsWith('nc:')) {
+    try { return new URL(id.slice(3)).hostname; } catch { /* fall through */ }
+  }
   return id;
+}
+
+/** The settings page's word for a source's storage. */
+export function kindLabel(t: FollowTarget): string {
+  const kind = t.kind === 'url' ? 'web' : `${t.kind === 'nc' ? 'Nextcloud' : 'Drive'}${t.key ? ', encrypted' : ''}`;
+  return t.vocab ? `${kind}, vocabulary` : kind;
 }
 
 /** Tags a vote applies to: every included filter tag, or '' (the URL in general) at the root. */
@@ -128,12 +137,12 @@ export function ratingsOf(f: Folded, links: readonly NetLink[], tags: readonly s
   return out;
 }
 
-/** What a save may publish about its source: a Drive folder ID is a read key, and a URL's path may be too. */
+/** What a save may publish about its source: a Drive folder ID or a Nextcloud share token is a read key, and a URL's path may be too. */
 export function publicVia(source: string): string {
   if (source.startsWith('url:')) {
     try { return `url:${new URL(source.slice(4)).origin}`; } catch { /* fall through */ }
   }
-  return source.startsWith('drive:') ? 'drive' : 'follow';
+  return source.startsWith('drive:') ? 'drive' : source.startsWith('nc:') ? 'nextcloud' : 'follow';
 }
 
 /** A followed link copied into the owner's trove, crediting the kind of source that holds it but never its key. */

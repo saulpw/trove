@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { fold } from '../../src/net/core/fold';
 import { renderNetCards } from '../../src/net/cards';
 import {
-  addParams, ago, appPath, myVotes, netLinks, nextVote, progress, ratingsOf, ratingsToVotes, saveFields, sourceLabel, voteTags,
+  addParams, ago, appPath, kindLabel, myVotes, netLinks, nextVote, progress, publicVia, ratingsOf, ratingsToVotes, saveFields, sourceLabel, voteTags,
 } from '../../src/net/model';
 import { SELF, type SourceStatus, type SyncStatus } from '../../src/net/sync';
 import { link, src, U, vote } from './core-fixtures';
@@ -27,6 +27,7 @@ test('app paths and source labels', () => {
   assert.equal(sourceLabel(B), 'trove.example');
   assert.equal(sourceLabel('drive:short-id'), 'short-id');
   assert.equal(sourceLabel('drive:1AbCdEfGhIjKlMnOpQrStUvWxYz012345'), '1AbCdEfG…');
+  assert.equal(sourceLabel('nc:https://cloud.example.com/sub/s/AbCdEf123456'), 'cloud.example.com', 'the host, never the share token');
 });
 
 test('votes go to each included filter tag, or the URL in general at the root', () => {
@@ -124,3 +125,17 @@ test('cards: no inline handlers, text escaped, votes marked, thumbnails only for
   assert.doesNotMatch(c, /data-act="save"/, 'signed out: no save');
 });
 
+
+test('a save credits the kind of source, never its read key', () => {
+  assert.equal(publicVia('drive:1AbCdEfGhIjKl'), 'drive');
+  assert.equal(publicVia('nc:https://cloud.example.com/s/AbCdEf123456'), 'nextcloud');
+  assert.equal(publicVia('url:https://x.example/secret/trove.jsonl'), 'url:https://x.example');
+  assert.equal(publicVia('other'), 'follow');
+});
+
+test('settings name each source\'s storage', () => {
+  assert.equal(kindLabel({ kind: 'url', url: 'https://x.example/' }), 'web');
+  assert.equal(kindLabel({ kind: 'drive', folderId: 'f', key: 'k' }), 'Drive, encrypted');
+  assert.equal(kindLabel({ kind: 'nc', base: 'https://nc.test', token: 't' }), 'Nextcloud');
+  assert.equal(kindLabel({ kind: 'nc', base: 'https://nc.test', token: 't', key: 'k', vocab: true }), 'Nextcloud, encrypted, vocabulary');
+});

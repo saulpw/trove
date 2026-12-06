@@ -147,8 +147,29 @@ def check(run):
     expect(run.card(nethack).locator(".rating-value")).to_have_text("3")
     expect(run.card(nethack).locator(".vote-up")).to_have_class("net-act vote-up on")
 
-    print("login; local follows and votes move into the own trove")
+    print("login chooser: the Nextcloud forms check their input, and the password leaves the page")
     pg.click("#connect-btn")
+    expect(pg.locator("#login-panel")).to_be_visible()
+    expect(pg.locator("#nc-login")).to_be_hidden()
+    pg.click("#login-nc")
+    expect(pg.locator("#nc-security-wrap")).to_be_hidden()
+    pg.click("#nc-popup")
+    expect(pg.locator("#login-status")).to_contain_text("Type the address of your Nextcloud")
+    pg.fill("#nc-server", "cloud.example.com/index.php/apps/files/")
+    expect(pg.locator("#nc-security")).to_have_attribute("href", "https://cloud.example.com/index.php/settings/user/security")
+    pg.click('#nc-pasted button[type="submit"]')
+    assert pg.evaluate("() => document.getElementById('nc-login-name').validity.valueMissing"), "login name required"
+    pg.fill("#nc-login-name", "pat")
+    pg.fill("#nc-password", "secret-app-password")
+    run.shot("03a-login-chooser")
+    pg.click('#nc-pasted button[type="submit"]')
+    expect(pg.locator("#login-status")).to_have_text("The demo has no Nextcloud login.")
+    assert pg.input_value("#nc-password") == "", "the password field is cleared on submit"
+    assert "secret-app-password" not in pg.content()
+
+    print("login; local follows and votes move into the own trove")
+    pg.click("#login-google")
+    expect(pg.locator("#login-panel")).to_be_hidden()
     expect(pg.locator("#account")).to_have_text("me@example.com")
     expect(pg.locator("#connect-btn")).to_be_hidden()
     assert run.own("o.follows().length") == 4, "follows moved into Drive"
@@ -196,6 +217,7 @@ def check(run):
 
     print("follow link and encryption rotation in settings")
     pg.click('a[data-nav="/_settings"]')
+    expect(pg.locator("#login-line")).to_be_hidden()
     link = pg.input_value("#my-follow-link")
     assert "#follow=fake-published-folder" in link, link
     pg.click("#my-follow-copy")

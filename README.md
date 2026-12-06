@@ -200,6 +200,26 @@ and two test accounts' refresh tokens from grayroom's Cloud project:
 `trove/private-test` folder instead of appDataFolder.  The run deletes
 everything it created and makes about 7 anonymous downloads.
 
+### Nextcloud
+
+The site needs no setup for Nextcloud: owners and followers talk to the
+owner's server straight from the browser.  Each Nextcloud needs the
+webapppassword app with the site's origin allowed; `src/_nextcloud.html`
+(`/_nextcloud`) is the walkthrough for its admin.
+
+For development, `make nextcloud-local` installs a local Nextcloud (Apache,
+mod_php, SQLite) on `http://127.0.0.1:8080`: the tree lives in
+`~/.cache/nextcloud`, webapppassword allows `https://goodlinks.pw` and
+`http://localhost:8888`, and the generated admin and test-user passwords go
+to `.meta/secrets/nextcloud-local-env`.  It is idempotent; `.meta/cbox-init.sh`
+reruns it on cbox entry.  Then:
+
+- `make test-real-nextcloud`: the real Nextcloud code against it in headless
+  Chromium (two users, a second device, a stranger following, rotation,
+  error cases); cleans up after itself.  About 15 s.
+- `make nextcloud-spike`: the CORS spike, every request goodlinks makes, with
+  results in `.meta/spikes/`.
+
 ### Auto-tagging
 
 `make autotag COUNT=n` tags the least-tagged links (newest first) by fetching each

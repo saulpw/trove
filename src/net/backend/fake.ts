@@ -1,7 +1,7 @@
 import { fromBase64url, toBase64url } from '../core/b64';
 import { encodeOps, importKey } from '../core/codec';
 import type { AliasRec, LinkRec, Rec } from '../core/records';
-import type { FollowTarget } from '../core/share';
+import { sourceId, type FollowTarget } from '../core/share';
 import {
   BackendError, fileKind, sha256Hex, stamp,
   type Account, type Backend, type Bytes, type FileMeta, type Held, type Owner,
@@ -18,7 +18,7 @@ export interface FakeDeps {
   publishedId?: string;
 }
 
-const folderKey = (src: FollowTarget): string => (src.kind === 'drive' ? src.folderId : `url:${src.url}`);
+const folderKey = (src: FollowTarget): string => (src.kind === 'drive' ? src.folderId : sourceId(src));
 const copy = (b: Bytes): Bytes => new Uint8Array(b);
 
 type Stored = { meta: FileMeta; bytes: Bytes };

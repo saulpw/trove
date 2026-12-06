@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>nextcloud - trove</title>
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <header>
+    <h1><a href="/" data-site>trove</a> <span class="breadcrumb-sep">/</span> nextcloud</h1>
+  </header>
+
+  <div class="help-page">
+    <div class="help-content">
+      <h2>Keeping your trove on Nextcloud</h2>
+
+      <p><span data-site="cap">Trove</span> runs in your browser and talks to your Nextcloud directly; this site never sees your links or your password.  Browsers only allow that when your Nextcloud says this site may ask, and stock Nextcloud doesn't.  One app fixes it.  You need a Nextcloud admin for the first step (on a hosted Nextcloud without an Apps page, ask your provider).</p>
+
+      <h3>1. Install webapppassword (admin, once)</h3>
+      <ol>
+        <li>In Nextcloud, open <strong>Apps</strong>, search for <strong>WebAppPassword</strong>, and install it.</li>
+        <li>Open <strong>Administration settings &gt; WebAppPassword</strong>.  Add <code>https://goodlinks.pw</code> to both <strong>allowed origins</strong> fields (WebDAV and file sharing) and save.</li>
+      </ol>
+      <p>Add only sites you trust there.  A listed site can, while you are logged in to Nextcloud in the same browser, get a 24-hour login to your account without asking you.  That is how "Log in through Nextcloud" below works.</p>
+
+      <h3>2. Optionally, a Nextcloud user just for this</h3>
+      <p>Either way of logging in covers the whole Nextcloud account.  Google Drive gives <span data-site>trove</span> only the files it made; Nextcloud has no such limit.  A separate Nextcloud user that holds nothing but <code>trove/</code> keeps the rest of your files out of reach.  An admin makes one under <strong>Accounts</strong>.</p>
+
+      <h3>3. Log in</h3>
+      <p>Here, click <strong>login</strong> in the header, pick <strong>Nextcloud</strong>, and type your server's address (like <code>cloud.example.com</code>).  Then either:</p>
+      <ul>
+        <li><strong>Log in through Nextcloud</strong>: a Nextcloud window opens (log in there if asked) and closes itself.  The login lasts 24 hours; after that, saving waits until you click <strong>login</strong> again.</li>
+        <li><strong>Use an app password</strong>: in Nextcloud, open <strong>Settings &gt; Security &gt; Devices &amp; sessions</strong>, create an app password, and paste it here with your login name.  It never lapses.  Revoke it there to cut <span data-site>trove</span> off.</li>
+      </ul>
+      <p><span data-site="cap">Trove</span> makes <code>trove/published</code> (shared by public link, read-only) and <code>trove/private</code> in your Nextcloud files.  Your follow link points at the share.  Encrypting moves your links to a new shared folder and deletes the old one (it goes to Nextcloud's trash bin).</p>
+
+      <h3>Following someone on Nextcloud</h3>
+      <p>Paste their follow link, or the share link of their <code>trove/published</code> folder, into the follow box on the settings page.  You need no Nextcloud account, but their Nextcloud must list this site in webapppassword (step 1), or your browser can't read it.</p>
+
+      <h3>When it doesn't work</h3>
+      <ul>
+        <li><strong>"No response" or "network"</strong>: this site isn't in webapppassword's allowed origins, or the app isn't installed.</li>
+        <li><strong>"install the webapppassword app"</strong>: the app is missing or disabled.</li>
+        <li><strong>"does not allow sharing by public link"</strong>: an admin turned off public links, or requires share passwords or expiry dates.  <span data-site="cap">Trove</span> needs a plain read-only public link.</li>
+        <li><strong>"wrong login name or app password"</strong>: the app password was revoked, or the login name is wrong (it is the one you log in to Nextcloud with).</li>
+      </ul>
+      <p>Tested with Nextcloud 35.  Nextcloud 29 and later are expected to work; older servers fall back to the old public share address.  Other WebDAV servers (ownCloud, Synology) aren't supported yet.</p>
+    </div>
+  </div>
+
+  <footer>
+    <div><a href="/_help">help</a> | a <a href="https://saul.pw">saul.pw</a> project | <a href="/_privacy">privacy policy</a></div>
+  </footer>
+  <script src="/sitename.js"></script>
+</body>
+</html>

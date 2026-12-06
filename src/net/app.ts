@@ -5,7 +5,8 @@ import { applySiteName, siteName } from '../sitename';
 import { handleAddTagClick, initSidebarTagMenu, initTagMenu, renderTagSidebar, setTagHost } from '../tags';
 import { Cache, deleteStore, idbStore, memoryStore, requestPersist } from './backend/cache';
 import { DEMO_FOLLOWS, DEMO_STORAGE_KEY, reloadDemo, type FakeBackend } from './backend/fake';
-import { createBackend, isFake } from './backend/index';
+import { createBackend, isFake, loginLine, loginNextcloud, RoutedBackend, useGoogle } from './backend/index';
+import { ncServer } from './backend/nextcloud';
 import { BUDGET_KEY } from './backend/rate';
 import { BackendError, type Backend } from './backend/types';
 import { connectArchive, initArchive, renderBackup, viewLinks } from './archive-ui';
@@ -17,7 +18,7 @@ import { renderNetCards } from './cards';
 import { FOLLOWS_KEY, handOver, LocalFollows, NAMES_KEY, withVocab, type Follows } from './follows';
 import {
   BASE, SETTINGS_PATH, SITE_LINKS, VOCAB_PATH, appPath, expandFor, myVotes, nextVote, progress, ratingsOf, ratingsToVotes, saveFields,
-  profileNames, sourceLabel, sourceLine, tagNames, tagsInUse, voteTags, type NetLink,
+  kindLabel, profileNames, sourceLabel, sourceLine, tagNames, tagsInUse, voteTags, type NetLink,
 } from './model';
 import { NAME_MAX, OwnTrove, ROTATION_CHECK_MS, type OwnOptions } from './own';
 import { idbQueue, queueDb } from './queue';
@@ -252,7 +253,7 @@ function renderSettings(): void {
   const names = viaNames();
   const rows = follows.follows().map(({ source, target }) => {
     const s = byId.get(source);
-    const kind = (target.kind === 'url' ? 'web' : target.key ? 'Drive, encrypted' : 'Drive') + (target.vocab ? ', vocabulary' : '');
+    const kind = kindLabel(target);
     const err = s?.lastError ? `<div class="source-error">${esc(s.lastError.message)}</div>` : '';
     const nick = names.has(source);
     return `<li class="source" data-source="${esc(source)}">
@@ -275,6 +276,9 @@ function renderProfile(): void {
   const link = own ? own.followLink(appBase()) : mine ? formatFollow(mine, appBase()) : '';
   $('my-follow').hidden = !link;
   $<HTMLInputElement>('my-follow-link').value = link;
+  const line = own ? loginLine(backend, own.account.email) : '';
+  $('login-line').textContent = line ? `Logged in: ${line}.` : '';
+  $('login-line').hidden = !line;
   $('encrypt-row').hidden = !own;
   if (own && $('share-rotate-go').hidden) $<HTMLInputElement>('share-encrypt').checked = own.encrypted;
   $('profile-login').hidden = !!own;
@@ -381,6 +385,7 @@ function renderBanner(): void {
 function renderHeader(): void {
   if (own) rememberOwn(own);
   $('connect-btn').hidden = !backend?.owner || (!!own && !own.stalled);
+  if (own && !own.stalled && !connecting) $('login-panel').hidden = true;
   $('connect-btn').textContent = connecting ? 'logging in…' : 'login';
   $('account').hidden = !own;
   $('signout-btn').hidden = !own;
@@ -468,7 +473,8 @@ async function connect(interactive: boolean): Promise<void> {
     connecting = false;
     if (interactive) {
       const be = e as BackendError;
-      say(be.code === 'sharing_refused' ? 'This Google account cannot share files by link.' : `Login failed: ${be.message}`);
+      const where = routed()?.provider.kind === 'nc' ? 'This Nextcloud does not allow sharing by public link.' : 'This Google account cannot share files by link.';
+      say(be.code === 'sharing_refused' ? where : `Login failed: ${be.message}`);
     }
     render();
     return;
@@ -484,6 +490,100 @@ async function connect(interactive: boolean): Promise<void> {
   await engine.use(withSite(o));
   importRatings(o);
   render();
+}
+
+const routed = (): RoutedBackend | null => (backend instanceof RoutedBackend ? backend : null);
+
+function loginStatus(msg: string): void { $('login-status').textContent = msg; }
+
+/** The chooser, open at Nextcloud when that was the last login; a stalled trove on an app password reopens just that form, its server fixed. */
+function showLogin(show: boolean): void {
+  const p = routed()?.provider;
+  const again = !!own && p?.kind === 'nc';
+  $('login-panel').hidden = !show;
+  $('login-choice').hidden = again;
+  $('nc-login').hidden = p?.kind !== 'nc';
+  $('nc-popup-row').hidden = again;
+  const server = $<HTMLInputElement>('nc-server');
+  server.readOnly = again;
+  if (p?.kind === 'nc') { server.value = p.base; ncServerChanged(); }
+  loginStatus('');
+}
+
+function ncServerChanged(): void {
+  const input = $<HTMLInputElement>('nc-server');
+  const base = ncServer(input.value);
+  input.setCustomValidity('');
+  $('nc-security-wrap').hidden = !base;
+  $<HTMLAnchorElement>('nc-security').href = base ? `${base}/index.php/settings/user/security` : '#';
+}
+
+/** The typed server, or null with the reason shown. */
+function ncBase(): string | null {
+  const input = $<HTMLInputElement>('nc-server');
+  const base = ncServer(input.value);
+  input.setCustomValidity(base ? '' : 'Type the address of your Nextcloud, like cloud.example.com.');
+  if (!base) { input.reportValidity(); loginStatus(input.validationMessage); }
+  return base;
+}
+
+/** Signed in to the Nextcloud: open the trove, or send what waited when it had stalled. */
+async function ncSignedIn(signing: Promise<void>): Promise<void> {
+  connecting = true;
+  renderHeader();
+  loginStatus('Waiting for Nextcloud…');
+  try {
+    await signing;
+  } catch (e) {
+    connecting = false;
+    loginStatus(`Login failed: ${(e as Error).message}`);
+    renderHeader();
+    return;
+  }
+  connecting = false;
+  $('login-panel').hidden = true;
+  if (own) await upload(false); else await connect(true);
+}
+
+const NO_NC = 'The demo has no Nextcloud login.';
+
+/** The popup must open inside the click, so nothing awaits before `loginNextcloud` opens it. */
+function ncPopup(): void {
+  const base = ncBase();
+  const r = routed();
+  if (!base || connecting) return;
+  if (!r) { loginStatus(NO_NC); return; }
+  void ncSignedIn(loginNextcloud(r, kv, { kind: 'nc', base, mode: 'popup' }));
+}
+
+/** The password leaves the page's DOM before anything is sent. */
+function ncPasted(): void {
+  const pw = $<HTMLInputElement>('nc-password');
+  const password = pw.value.trim();
+  pw.value = '';
+  const base = ncBase();
+  const loginName = $<HTMLInputElement>('nc-login-name').value.trim();
+  const r = routed();
+  if (!base || connecting) return;
+  if (!loginName || !password) { loginStatus('Type the login name and the app password.'); return; }
+  if (!r) { loginStatus(NO_NC); return; }
+  void ncSignedIn(loginNextcloud(r, kv, { kind: 'nc', base, mode: 'pasted' }, { loginName, password }));
+}
+
+function googleLogin(): void {
+  const r = routed();
+  if (r) useGoogle(r, kv);
+  $('login-panel').hidden = true;
+  void connect(true);
+}
+
+/** Logged out, the chooser; stalled, a popup login asks again from this click, an app password through its form. */
+function loginClick(): void {
+  if (connecting) return;
+  const p = routed()?.provider;
+  if (!own) showLogin($('login-panel').hidden);
+  else if (own.stalled && p?.kind === 'nc' && p.mode === 'pasted') showLogin(true);
+  else void upload(false);
 }
 
 /** Stalled, the sign-in popup comes first, inside the click; then what waited goes out, and with `consolidate` each space compacts to one snapshot. */
@@ -640,7 +740,12 @@ function wire(): void {
     return `<a href="#" data-act="demo" data-link="${esc(formatFollow(t, appBase()))}">${esc(sourceLabel(sourceId(t)))}</a>`;
   }).join(' ')}`;
   const onClick = (id: string, fn: () => void) => $(id).addEventListener('click', e => { e.preventDefault(); fn(); });
-  onClick('connect-btn', () => { if (!connecting) void (own ? upload(false) : connect(true)); });
+  onClick('connect-btn', loginClick);
+  onClick('login-google', googleLogin);
+  onClick('login-nc', () => { $('nc-login').hidden = false; $('nc-server').focus(); });
+  onClick('nc-popup', ncPopup);
+  $('nc-server').addEventListener('input', ncServerChanged);
+  $('nc-pasted').addEventListener('submit', e => { e.preventDefault(); ncPasted(); });
   onClick('signout-btn', () => { void signOut(); });
   onClick('pending-btn', () => { void upload(true); });
   $<HTMLAnchorElement>('bookmarklet').href = bookmarkletHref();
@@ -685,7 +790,7 @@ async function main(): Promise<void> {
   if (!fake) void engine.checkNow(sourceId(siteLinks)).catch(() => {});
   initChannel();
   window.addEventListener('storage', e => { if (e.key === BUDGET_KEY) engine.resume(); });
-  if (fake || google.user) await connect(false);
+  if (fake || google.user || routed()?.ncOwner) await connect(false);
   takeFollowFragment();
   render();
   (window as unknown as { troveNet: unknown }).troveNet = fake ? { backend, engine, own: () => own } : undefined;
