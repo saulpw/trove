@@ -1,5 +1,11 @@
 # CHANGELOG
 
+## 2026-12-05
+
+- Project instructions moved to `AGENTS.md`; `CLAUDE.md` is now a symlink to it (workflow convention).
+
+---
+
 ## 2026-12-04
 
 - Extension log: each toolbar click now logs whether the script went in and where the panel landed (size, position, and whether something covers it).  Two log writes at once no longer drop an entry.
