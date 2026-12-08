@@ -2,6 +2,10 @@
 
 ## 2026-12-07
 
+- `make drive-links` copies new links from Saul's goodlinks Drive trove into the links branch, so trove.saul.pw keeps every link.
+
+---
+
 - saul.goodlinks.pw loads faster: the linkset is sent compressed (about a third of the bytes), kept on Netlify's edge until the next deploy, and its download starts before the rest of the page sets up.  Repeat visits show the last copy at once and refresh it behind.
 - saul.goodlinks.pw has no save buttons: it is read-only.
 

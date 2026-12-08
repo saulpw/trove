@@ -1,6 +1,6 @@
 BUILDDIR := _build
 
-.PHONY: setup setup-worktrees serve add build typecheck test test-js test-csp test-net-ui test-real-drive test-real-nextcloud dedup compact compact-fast extract-inbox import process-issues process-local fill-titles add-user remove-user list-users web-extract web-import pull-links push-links deploy-links tags create-build-hook normalize-tags autotag rewrite-amazon probe-fixture probe-run trove-index vocab extension test-extension extension-release extension-firefox-sign extension-chrome-zip extension-art
+.PHONY: setup setup-worktrees serve add build typecheck test test-js test-csp test-net-ui test-real-drive test-real-nextcloud dedup compact compact-fast extract-inbox import process-issues process-local fill-titles add-user remove-user list-users web-extract web-import pull-links push-links deploy-links tags create-build-hook normalize-tags autotag rewrite-amazon probe-fixture probe-run trove-index vocab drive-links extension test-extension extension-release extension-firefox-sign extension-chrome-zip extension-art
 
 COUNT ?= 1
 
@@ -51,6 +51,12 @@ tags: pull-links
 
 VOCAB_SRC ?= TAGS.md
 VOCAB_OUT ?= ${BUILDDIR}/vocab/trove.jsonl.gz
+DRIVE_FOLLOW ?= .meta/secrets/drive-follow-link
+
+drive-links: pull-links
+	npx esbuild scripts/drive_links.ts --bundle --platform=node --format=cjs --log-level=warning | node - ${DRIVE_FOLLOW} .meta/secrets/google-api-key .links/trove-log.jsonl
+	${MAKE} push-links MSG="Links from Drive"
+
 vocab:
 	npx esbuild scripts/build_vocab.ts --bundle --platform=node --format=cjs --log-level=warning | node - ${VOCAB_SRC} ${VOCAB_OUT} $$(git log -1 --format=%ct000 -- ${VOCAB_SRC} 2>/dev/null)
 

@@ -200,6 +200,15 @@ and two test accounts' refresh tokens from grayroom's Cloud project:
 `trove/private-test` folder instead of appDataFolder.  The run deletes
 everything it created and makes about 7 anonymous downloads.
 
+`make drive-links` copies links from Saul's Drive trove into the `links`
+branch, so trove.saul.pw keeps every link.  It reads the published folder by
+API key (sent with a `https://goodlinks.pw/` referer), appends an `add` line
+for each live link or save whose URL `trove-log.jsonl` never named (a link
+deleted from the log stays deleted), and commits to `.links/`; `make
+deploy-links` publishes it.  It needs the follow link from the settings page
+(the full URL, with the key when the folder is encrypted) in
+`.meta/secrets/drive-follow-link`.
+
 ### Nextcloud
 
 The site needs no setup for Nextcloud: owners and followers talk to the
