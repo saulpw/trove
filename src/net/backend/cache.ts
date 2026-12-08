@@ -97,17 +97,6 @@ export function deleteStore(name = DB_NAME): Promise<void> {
   });
 }
 
-/** Ask the browser not to evict the cache under storage pressure; false when it declines or can't. */
-export async function requestPersist(): Promise<boolean> {
-  const s = globalThis.navigator?.storage;
-  if (!s?.persist) return false;
-  try {
-    return (await s.persisted()) || (await s.persist());
-  } catch {
-    return false;
-  }
-}
-
 /** Published files never change under their ID, so a hit is good forever unless Drive lists other bytes. */
 export class Cache {
   constructor(private store: Store) {}

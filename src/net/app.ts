@@ -3,7 +3,7 @@ import { filterLinksByTime, searchLinks, sortLinks, splitByRating, tagFiltersFro
 import { esc, isThumbnailUrl } from '../render';
 import { applySiteName, siteName } from '../sitename';
 import { handleAddTagClick, initSidebarTagMenu, initTagMenu, renderTagSidebar, setTagHost } from '../tags';
-import { Cache, deleteStore, idbStore, memoryStore, requestPersist } from './backend/cache';
+import { Cache, deleteStore, idbStore, memoryStore } from './backend/cache';
 import { DEMO_FOLLOWS, DEMO_STORAGE_KEY, reloadDemo, type FakeBackend } from './backend/fake';
 import { createBackend, isFake, loginLine, loginNextcloud, RoutedBackend, useGoogle } from './backend/index';
 import { ncServer } from './backend/nextcloud';
@@ -855,7 +855,6 @@ async function main(): Promise<void> {
     queue: await idbQueue(queueDb(fake)).catch(() => undefined),
     idleMs: fake ? Number(new URLSearchParams(location.search).get('idle')) || undefined : undefined,
   };
-  void requestPersist();
   engine = new SyncEngine({ backend, cache: new Cache(store) });
   initArchive({ engine, own: () => own, render, log });
   engine.subscribe(e => {

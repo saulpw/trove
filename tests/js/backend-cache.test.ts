@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { Cache, memoryStore, requestPersist, type SourceState } from '../../src/net/backend/cache';
+import { Cache, memoryStore, type SourceState } from '../../src/net/backend/cache';
 import type { FileMeta } from '../../src/net/backend/types';
 
 const meta = (id: string, sha256?: string): FileMeta => ({ id, name: `ops-${id}.jsonl.gz`, kind: 'ops', size: 3, modified: 0, ...(sha256 ? { sha256 } : {}) });
@@ -48,6 +48,3 @@ test('prune drops only that source\'s files missing from its listing; dropSource
   assert.deepEqual((await c.filesOf()).map(f => f.id), ['b1']);
 });
 
-test('requestPersist is false where the browser has no storage manager', async () => {
-  assert.equal(await requestPersist(), false);
-});
