@@ -77,6 +77,8 @@ export interface SourceStatus {
   unreadable: number;
   /** the last listing found no folder: deleted, or no longer shared */
   vanished: boolean;
+  /** files downloaded since this page started, not counting the cache */
+  fetched: number;
 }
 
 export interface SyncStatus {
@@ -114,6 +116,8 @@ interface Src {
   key?: Promise<CryptoKey>;
   /** files that answered 404 once; the relist that follows shows whether compaction removed them */
   gone: Set<string>;
+  /** files downloaded by this engine (not from the cache) */
+  fetched?: number;
 }
 
 /** `blocked`: waiting out a Google block; any download that lands releases it at once. */
@@ -317,7 +321,7 @@ export class SyncEngine {
       return {
         id, target, files: listing.length, have: listing.filter(f => this.has(s, f.id)).length, queued: queuedBy.get(id) ?? 0, checking: s.listing !== null,
         listedAt, changedAt, nextPollAt, failures, ...(lastError ? { lastError } : {}), rejected, unreadable,
-        vanished: isVanished(s.state),
+        vanished: isVanished(s.state), fetched: s.fetched ?? 0,
       };
     });
     const blocked = [...this.jobs.values()].some(j => j.blocked);
@@ -489,6 +493,7 @@ export class SyncEngine {
     if (!current()) return;
     this.resume();
     await this.cache.putFile(s.state.id, meta, bytes, this.clock.now());
+    s.fetched = (s.fetched ?? 0) + 1;
     await this.decode(s, meta.id, bytes);
     this.jobs.delete(meta.id);
     this.foldDirty = true;

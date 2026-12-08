@@ -9,7 +9,7 @@ import { createBackend, isFake, loginLine, loginNextcloud, RoutedBackend, useGoo
 import { ncServer } from './backend/nextcloud';
 import { BUDGET_KEY } from './backend/rate';
 import { BackendError, type Backend } from './backend/types';
-import { connectArchive, initArchive, renderBackup, viewLinks } from './archive-ui';
+import { backupNow, connectArchive, initArchive, viewLinks } from './archive-ui';
 import { fold, type Folded } from './core/fold';
 import { PROFILE_FIELDS, type LinkRec, type SaveRec } from './core/records';
 import { formatFollow, parseFollow, sourceId, type FollowTarget } from './core/share';
@@ -19,14 +19,18 @@ import { renderNetCards } from './cards';
 import { FOLLOWS_KEY, handOver, LocalFollows, NAMES_KEY, withVocab, type Follows } from './follows';
 import {
   BASE, SETTINGS_PATH, SITE_LINKS, VOCAB_PATH, appPath, expandFor, myVotes, nextVote, progress, ratingsOf, ratingsToVotes, saveFields,
-  kindLabel, profileNames, sourceLabel, sourceLine, tagNames, tagsInUse, voteTags, type NetLink,
+  profileNames, sourceLabel, tagNames, tagsInUse, voteTags, type NetLink,
 } from './model';
 import { NAME_MAX, OwnTrove, ROTATION_CHECK_MS, type OwnOptions } from './own';
 import { idbQueue, queueDb } from './queue';
 import { CHANNEL, forgetAccount, IMPORTED_KEY, OWN_KEY, rememberedUser, rememberTags, storage } from './session';
+import { StatusLog } from './statuslog';
+import { initStatusUi, logSync, renderStatus } from './status-ui';
 import { SELF, SyncEngine, type FollowList, type SyncStatus } from './sync';
 
 const RATINGS_KEY = 'trove_ratings';
+const FILTERS_KEY = 'trove-net-filters';
+const FILTER_SELECTS = ['owner-select', 'sort-select', 'view-select', 'time-filter-select'];
 const FIREFOX_EXTENSION = '/ext/trove.xpi';
 const CHROME_EXTENSION = '';
 const FAKE_DB = 'trove-net-fake';
@@ -35,6 +39,7 @@ const SIGNED_OUT = 'signed-out';
 const $ = <T extends HTMLElement = HTMLElement>(id: string): T => document.getElementById(id) as T;
 
 const kv = storage(location.search);
+const log = new StatusLog(kv);
 const fake = isFake(location.search);
 const pinned = fake ? null : pinnedSite(location.origin);
 let backend: Backend;
@@ -50,6 +55,8 @@ let editing: string | null = null;
 let names: string[] = [];
 let showingHidden = false;
 let ownError = '';
+/** the source just followed, named in the notice once its profile arrives */
+let followed = '';
 let aliasUi: ReturnType<typeof initAliasPanel>;
 let channel: BroadcastChannel | null = null;
 let ownOpts: OwnOptions = {};
@@ -87,6 +94,18 @@ const loggedOut: FollowList = withSite({
   records: () => local.records(),
 });
 
+/** Logged out, the owner's folder read as a source. */
+function ownSource(): string | undefined {
+  const t = own ? null : rememberedOwn();
+  return t ? sourceId(t) : undefined;
+}
+
+/** Held by the owner: own records, or the owner's folder while logged out. */
+function isMine(l: NetLink): boolean {
+  const s = ownSource();
+  return l.mine || (!!s && l.holders.includes(s));
+}
+
 /** Labels for sources: the owner's nicknames over the names sources publish; logged out, the owner's own folder reads as "you". */
 function viaNames(): Map<string, string> {
   const names = new Map([...profileNames(folded), ...follows.names()]);
@@ -108,6 +127,7 @@ function navigateTo(path: string): void {
 
 function say(msg: string): void {
   ownError = msg;
+  followed = '';
   renderBanner();
 }
 
@@ -126,10 +146,11 @@ function renderLinks(): void {
   document.querySelector('h1')!.innerHTML = crumbs.join(' <span class="breadcrumb-sep">/</span> ');
   document.title = tagFilter.length ? `${tagFilter.join('/')} - ${siteName()}` : siteName();
 
-  const all = viewLinks(folded, tagFilter, { expand: expandFor(folded, follows.follows()), names: viaNames() });
+  const all = viewLinks(folded, tagFilter, { expand: expandFor(folded, follows.follows()), names: viaNames(), ownSource: ownSource() });
   names = tagNames(all);
   const period = $<HTMLSelectElement>('time-filter-select').value;
-  const matched = searchLinks(filterLinksByTime(all, period), $<HTMLInputElement>('search-input').value);
+  const owned = $<HTMLSelectElement>('owner-select').value === 'mine' ? all.filter(isMine) : all;
+  const matched = searchLinks(filterLinksByTime(owned, period), $<HTMLInputElement>('search-input').value);
   const { visible, hidden } = splitByRating(matched, ratingsOf(folded, matched, tags));
   const list = showingHidden ? hidden : visible;
   const sortBy = $<HTMLSelectElement>('sort-select').value;
@@ -255,23 +276,19 @@ function renderSettings(): void {
   document.querySelector('h1')!.innerHTML = `<a href="${esc(href(''))}" data-nav="">${esc(siteName())}</a> <span class="breadcrumb-sep">/</span> settings`;
   document.title = `settings - ${siteName()}`;
   renderProfile();
-  const now = Date.now();
   const byId = new Map(status.sources.map(s => [s.id, s]));
   const names = viaNames();
   const rows = follows.follows().map(({ source, target }) => {
     const s = byId.get(source);
-    const kind = kindLabel(target);
-    const err = s?.lastError ? `<div class="source-error">${esc(s.lastError.message)}</div>` : '';
-    const nick = names.has(source);
+    const msg = s?.vanished ? 'folder gone (deleted or unshared); its links stay in the archive view' : s?.lastError?.message;
+    const err = msg ? `<div class="source-error">${esc(msg)}</div>` : '';
     return `<li class="source" data-source="${esc(source)}">
-      <div class="source-head"><strong class="source-name" data-act="rename" title="rename">${esc(sourceLabel(source, names))}</strong>${nick ? ` <span class="source-kind">${esc(sourceLabel(source))}</span>` : ''} <span class="source-kind">${kind}</span></div>
-      <div class="source-line">${s ? esc(sourceLine(s, now)) : 'waiting…'}</div>${err}
-      <div class="source-acts"><button data-act="check">check now</button> <button data-act="rename">rename</button> <button data-act="vocab">${target.vocab ? 'stop applying its aliases' : 'apply its aliases'}</button> <button data-act="unfollow">unfollow</button></div>
+      <div class="source-head"><strong class="source-name" data-act="rename" title="rename">${esc(sourceLabel(source, names))}</strong></div>${err}
+      <div class="source-acts"><button data-act="rename">rename</button> <button data-act="vocab">${target.vocab ? 'stop applying tag aliases' : 'apply tag aliases'}</button> <button data-act="unfollow">unfollow</button></div>
     </li>`;
   });
   $('source-list').innerHTML = rows.join('') || '<li class="empty">Not following anyone yet.</li>';
   $('demo-follows').hidden = !fake;
-  renderBackup();
   $('site-follow').hidden = fake;
   $('site-vocab').hidden = fake;
 }
@@ -283,9 +300,6 @@ function renderProfile(): void {
   const link = own ? own.followLink(appBase()) : mine ? formatFollow(mine, appBase()) : '';
   $('my-follow').hidden = !link;
   $<HTMLInputElement>('my-follow-link').value = link;
-  const line = own ? loginLine(backend, own.account.email) : '';
-  $('login-line').textContent = line ? `Logged in: ${line}.` : '';
-  $('login-line').hidden = !line;
   $('encrypt-row').hidden = !own;
   if (own && $('share-rotate-go').hidden) $<HTMLInputElement>('share-encrypt').checked = own.encrypted;
   $('profile-login').hidden = !!own;
@@ -342,13 +356,28 @@ function followRaw(raw: string): string {
   if (mine && sourceId(mine) === sourceId(t)) return 'That is your own trove.';
   if (follows.follows().some(f => formatFollow(f.target, '') === formatFollow(t, ''))) return 'Already following.';
   follows.follow(t);
-  return `Following ${sourceLabel(sourceId(t), follows.names())}.`;
+  followed = sourceId(t);
+  return '';
+}
+
+/** The filter bar's dropdowns keep their last choice in this browser. */
+function restoreFilters(): void {
+  let saved: Record<string, string> = {};
+  try { saved = JSON.parse(kv?.getItem(FILTERS_KEY) ?? '{}') ?? {}; } catch { /* storage blocked or bad */ }
+  for (const id of FILTER_SELECTS) {
+    const sel = $<HTMLSelectElement>(id);
+    if ([...sel.options].some(o => o.value === saved[id])) sel.value = saved[id];
+    sel.addEventListener('change', () => {
+      saved[id] = sel.value;
+      try { kv?.setItem(FILTERS_KEY, JSON.stringify(saved)); } catch { /* storage blocked */ }
+    });
+  }
 }
 
 function followInput(raw: string): void {
   const msg = followRaw(raw);
-  if (msg.startsWith('Following')) $<HTMLInputElement>('follow-input').value = '';
-  say(msg);
+  if (!msg) $<HTMLInputElement>('follow-input').value = '';
+  if (msg) say(msg); else renderBanner();
   renderSettings();
 }
 
@@ -357,8 +386,7 @@ function onSettingsClick(e: Event): void {
   if (!el) return;
   const id = el.closest<HTMLElement>('[data-source]')?.dataset.source;
   const f = follows.follows().find(x => x.source === id);
-  if (el.dataset.act === 'check' && id) void engine.checkNow(id);
-  else if (el.dataset.act === 'unfollow' && f) follows.unfollow(f.target);
+  if (el.dataset.act === 'unfollow' && f) follows.unfollow(f.target);
   else if (el.dataset.act === 'rename' && f) startRename(el.closest<HTMLElement>('.source')!, f.source);
   else if (el.dataset.act === 'vocab' && f) follows.follow(withVocab(f.target, !f.target.vocab));
   else if (el.dataset.act === 'demo') $<HTMLInputElement>('follow-input').value = el.dataset.link!;
@@ -377,23 +405,16 @@ function renderBanner(): void {
     msgs.push(n ? `Login expired; ${n} unsaved.` : 'Login expired.');
   }
   if (ownError) msgs.push(ownError);
+  if (followed) msgs.push(`Followed ${sourceLabel(followed, viaNames())}.`);
   $('notice').textContent = msgs.join('  ');
   $('notice').hidden = !msgs.length;
-  const p = progress(status);
-  $('progress').hidden = !p;
-  if (p) {
-    const bar = $<HTMLProgressElement>('progress-bar');
-    bar.max = Math.max(1, p.files);
-    bar.value = p.have;
-    $('progress-label').textContent = p.label;
-  }
+  renderStatus(log, progress(status));
 }
 
 function renderHeader(): void {
   if (own) rememberOwn(own);
-  $('connect-btn').hidden = !backend?.owner || (!!own && !own.stalled);
+  $('connect-btn').hidden = !backend?.owner || connecting || (!!own && !own.stalled);
   if (own && !own.stalled && !connecting) $('login-panel').hidden = true;
-  $('connect-btn').textContent = connecting ? 'logging in…' : 'login';
   $('account').hidden = !own;
   $('signout-btn').hidden = !own;
   $('account').textContent = own?.account.email ?? '';
@@ -403,9 +424,8 @@ function renderHeader(): void {
 function renderPending(): void {
   const btn = $('pending-btn');
   const n = own?.pending() ?? 0;
-  btn.hidden = !uploading && !n;
-  btn.textContent = uploading ? 'uploading…' : `${n} unsent`;
-  btn.setAttribute('aria-busy', String(uploading));
+  btn.hidden = uploading || !n;
+  btn.textContent = `${n} unsent`;
 }
 
 function render(): void {
@@ -472,12 +492,15 @@ async function connect(interactive: boolean): Promise<void> {
     else say(`Save failed, retrying: ${(e as Error).message}`);
   };
   let o: OwnTrove;
+  // a background login keeps the button, in case it never answers
   connecting = interactive;
   renderHeader();
+  const task = log.start('login', interactive ? 'started from a click' : 'started in the background');
   try {
-    o = await OwnTrove.open(owner, interactive, { ...ownOpts, onError: saveFailed, onPending: renderPending });
+    o = await OwnTrove.open(owner, interactive, { ...ownOpts, onError: saveFailed, onPending: renderPending, onStep: m => task.step(m) });
   } catch (e) {
     connecting = false;
+    task.fail(e);
     if (interactive) {
       const be = e as BackendError;
       const where = routed()?.provider.kind === 'nc' ? 'This Nextcloud does not allow sharing by public link.' : 'This Google account cannot share files by link.';
@@ -487,15 +510,18 @@ async function connect(interactive: boolean): Promise<void> {
     return;
   }
   own = o;
-  connecting = false;
   rememberOwn(o);
-  renderHeader();
   say('');
+  task.step('moving this browser\'s follows in');
   if (await handOver(engine, local, o)) await o.flush().catch(saveFailed);
+  task.step('reading the backup');
   await connectArchive(owner, o);
   follows = o;
+  task.step('loading your follows');
   await engine.use(withSite(o));
   importRatings(o);
+  connecting = false;
+  task.done(`logged in: ${loginLine(backend, o.account.email) || o.account.email}`);
   render();
 }
 
@@ -600,12 +626,21 @@ async function upload(consolidate: boolean): Promise<void> {
   const stalled = o.stalled;
   uploading = true;
   renderPending();
+  const task = log.start('upload', stalled ? 'logging in again' : `sending ${o.pending()} changes`);
   try {
-    if (stalled) await backend.owner.reconnect();
+    if (stalled) {
+      await backend.owner.reconnect();
+      task.step(`sending ${o.pending()} changes`);
+    }
     await o.flush();
-    if (consolidate) await o.compact();
+    if (consolidate) {
+      task.step('compacting');
+      await o.compact();
+    }
     say('');
+    task.done();
   } catch (e) {
+    task.fail(e);
     say(`${stalled ? 'Login failed' : 'Upload failed'}: ${(e as Error).message}`);
   }
   uploading = false;
@@ -636,12 +671,12 @@ async function signOut(): Promise<void> {
   location.href = href('');
 }
 
-/** The browser's extension install link, if it has one; other browsers get the bookmarklet. */
-function extensionHref(): string {
+/** The browser's extension install link and its label, if it has one; other browsers get the bookmarklet. */
+function extensionLink(): [string, string] {
   const ua = navigator.userAgent;
-  if (/Firefox\//.test(ua)) return FIREFOX_EXTENSION;
-  if (/Chrome\//.test(ua)) return CHROME_EXTENSION;
-  return '';
+  if (/Firefox\//.test(ua)) return [FIREFOX_EXTENSION, 'install Firefox extension'];
+  if (/Chrome\//.test(ua)) return [CHROME_EXTENSION, 'install Chrome extension'];
+  return ['', ''];
 }
 
 function bookmarkletHref(): string {
@@ -683,7 +718,8 @@ function takeFollowFragment(): void {
   if (!location.hash.includes('follow=')) return;
   const raw = location.hash;
   history.replaceState(null, '', href(`/${SETTINGS_PATH}`));
-  say(followRaw(raw));
+  const msg = followRaw(raw);
+  if (msg) say(msg); else renderBanner();
 }
 
 function resetDemo(): void {
@@ -736,7 +772,8 @@ function wire(): void {
   window.addEventListener('pagehide', () => own?.beacon());
   setInterval(refreshOwn, ROTATION_CHECK_MS);
   $('search-input').addEventListener('input', render);
-  for (const id of ['sort-select', 'time-filter-select']) $(id).addEventListener('change', render);
+  for (const id of ['owner-select', 'sort-select', 'time-filter-select']) $(id).addEventListener('change', render);
+  restoreFilters();
   $('name-form').addEventListener('submit', e => { e.preventDefault(); saveName(); });
   $('follow-form').addEventListener('submit', e => { e.preventDefault(); followInput($<HTMLInputElement>('follow-input').value); });
   $('settings-view').addEventListener('click', onSettingsClick);
@@ -756,8 +793,8 @@ function wire(): void {
   onClick('signout-btn', () => { void signOut(); });
   onClick('pending-btn', () => { void upload(true); });
   $<HTMLAnchorElement>('bookmarklet').href = bookmarkletHref();
-  const ext = extensionHref();
-  if (ext) $<HTMLAnchorElement>('get-extension').href = ext;
+  const [ext, label] = extensionLink();
+  if (ext) Object.assign($<HTMLAnchorElement>('get-extension'), { href: ext, textContent: label });
   $('get-extension').hidden = !ext;
   $('get-bookmarklet').hidden = !!ext;
   onClick('bookmarklet', () => {});
@@ -775,9 +812,10 @@ function wirePinned(home: string): void {
 
 async function main(): Promise<void> {
   wire();
+  initStatusUi(log, () => renderStatus(log, progress(status)));
   if (pinned) wirePinned(pinned.home);
   const google = rememberedUser(kv);
-  backend = await createBackend(location.search, google, kv);
+  backend = await createBackend(location.search, { ...google, onStep: m => (log.active() ? log.active()!.step(m) : log.note(`google: ${m}`)) }, kv);
   if (backend.owner && !pinned) backend.warm?.();
   const store = await idbStore(fake ? FAKE_DB : undefined).catch(() => memoryStore());
   ownOpts = {
@@ -787,7 +825,7 @@ async function main(): Promise<void> {
   };
   void requestPersist();
   engine = new SyncEngine({ backend, cache: new Cache(store) });
-  initArchive({ engine, own: () => own, render });
+  initArchive({ engine, own: () => own, render, log });
   engine.subscribe(e => {
     if (e.type === 'fold') {
       folded = e.folded;
@@ -796,6 +834,7 @@ async function main(): Promise<void> {
       return;
     }
     status = e.status;
+    logSync(log, status, id => sourceLabel(id, viaNames()));
     if (onSettingsPage()) renderSettings();
     renderBanner();
   });
@@ -815,7 +854,7 @@ async function main(): Promise<void> {
   if (fake || google.user || routed()?.ncOwner) await connect(false);
   takeFollowFragment();
   render();
-  (window as unknown as { troveNet: unknown }).troveNet = fake ? { backend, engine, own: () => own } : undefined;
+  (window as unknown as { troveNet: unknown }).troveNet = fake ? { backend, engine, own: () => own, backup: backupNow } : undefined;
 }
 
 void main();

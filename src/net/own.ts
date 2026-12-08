@@ -325,6 +325,8 @@ export interface OwnOptions {
   onPending?: () => void;
   /** a background write failed; its ops stay queued for the next flush */
   onError?: (e: unknown) => void;
+  /** each stage of opening, for the status bar */
+  onStep?: (msg: string) => void;
 }
 
 export type Lock = <T>(name: string, fn: () => Promise<T>) => Promise<T>;
@@ -367,8 +369,11 @@ export class OwnTrove {
 
   /** Sign in, then rebuild own state and follows from appDataFolder and the published folder. */
   static async open(owner: Owner, interactive: boolean, opts: OwnOptions = {}): Promise<OwnTrove> {
+    opts.onStep?.('connecting to your storage');
     const t = new OwnTrove(owner, await owner.connect(interactive), opts);
+    opts.onStep?.('reading your trove');
     await t.refresh();
+    opts.onStep?.('checking for unsent changes');
     await t.restore();
     return t;
   }

@@ -2,6 +2,7 @@ import './domstub';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { fold } from '../../src/net/core/fold';
+import { scoreOf } from '../../src/net/core/score';
 import { aliasTargets, ownGroups, suggestionGroups, tagGroup } from '../../src/net/alias-model';
 import { expandFor, netLinks, sourceLabel, tagsInUse, vocabSources } from '../../src/net/model';
 import { SELF } from '../../src/net/sync';
@@ -53,8 +54,9 @@ test('own aliases win over vocabularies; own -1 keeps a tag raw; own 0 falls thr
 
 test('per-tag scores on multi-tag pages count expanded tags', () => {
   const f = sample();
-  const [rl] = netLinks(f, ['roguelikes', 'games'], { expand: expandFor(f, [follow(V, true)]) });
-  assert.deepEqual(rl.tagScores, [['roguelikes', 1], ['games', 1]]);
+  const expand = expandFor(f, [follow(V, true)]);
+  const [rl] = netLinks(f, ['roguelikes', 'games'], { expand });
+  assert.deepEqual(['roguelikes', 'games'].map(t => scoreOf(f, rl.url, t, expand).score), [1, 1]);
 });
 
 test('nicknames replace source labels in "via"', () => {

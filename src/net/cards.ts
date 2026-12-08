@@ -35,10 +35,7 @@ export function renderNetCards(links: readonly NetLink[], o: CardOptions): strin
     const down = mine.length > 0 && mine.every(v => v === -1);
     const score = l.score ?? 0;
     const meta = [domain, formatDate(l.added)];
-    if (l.mine) meta.push('yours');
     if (l.via) meta.push(`via ${l.via}`);
-    const tagScores = l.tagScores.length
-      ? `<span class="tag-scores">${l.tagScores.map(([t, n]) => `${esc(t)} ${n}`).join(' · ')}</span>` : '';
     const save = o.pinned || (o.signedIn && !l.mine) ? act('save', 'save', 'Save to your trove') : '';
     const own = o.signedIn && l.mine && !o.pinned
       ? `<div class="card-actions">${act('edit', '✏️', 'Edit', 'card-edit-btn')}${act('delete', '🗑️', 'Delete from your trove', 'card-delete-btn')}</div>` : '';
@@ -54,7 +51,6 @@ export function renderNetCards(links: readonly NetLink[], o: CardOptions): strin
           <div class="card-left">
             <div class="title-row"><span class="title">${esc(l.title || l.url)}</span>${l.gone ? ` <span class="gone-mark">${GONE[l.gone]}</span>` : ''}</div>
             <span class="meta-line">${esc(meta.join(' · '))}</span>
-            ${tagScores}
             ${l.notes ? `<div class="notes">${esc(l.notes)}</div>` : ''}
             <div class="card-bottom"><span class="tags">${tags.map(renderTag).join(' ')}</span>${o.signedIn && !o.pinned ? act('addtag', '+', 'Add tags', 'add-tag-btn') : ''}${save}</div>
           </div>

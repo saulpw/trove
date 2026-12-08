@@ -24,14 +24,17 @@ export function storage(search = ''): KV | null {
 }
 
 /** The Google account remembered for silent sign-in, kept in `kv`. */
-export function rememberedUser(kv: KV | null): Pick<GisDeps, 'user' | 'onUser'> {
+export function rememberedUser(kv: KV | null): Pick<GisDeps, 'user' | 'onUser' | 'tokenStore'> {
   let user: GoogleUser | null = null;
   try {
     const u = JSON.parse(kv?.getItem(USER_KEY) ?? 'null');
     if (u && typeof u.sub === 'string' && typeof u.email === 'string') user = u;
   } catch { /* none */ }
+  let tokenStore: Storage | null = null;
+  try { tokenStore = globalThis.sessionStorage ?? null; } catch { /* blocked */ }
   return {
     user,
+    tokenStore,
     onUser: u => { try { kv?.setItem(USER_KEY, JSON.stringify(u)); } catch { /* storage blocked */ } },
   };
 }

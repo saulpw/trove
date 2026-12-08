@@ -6,6 +6,17 @@
 
 ---
 
+- Header: the extension link reads "install Firefox extension" (or "install Chrome extension" once a store listing exists) instead of "add to goodlinks".  Built-in links renamed: "install Firefox extension", "goodlinks help page", "import bookmarks into goodlinks", "goodlinks - llms.txt for agents".
+- Filter bar: "Show: All links / My links".  My links are the ones you added or saved (logged out, the links in your own folder from the last login).
+- The filter bar's dropdowns (Show, Sort, View, Time period) remember their last choice in this browser.
+- Settings: "apply its aliases" reads "apply tag aliases".  Following someone says "Followed <name>", the name they publish once their trove arrives, instead of the folder ID.
+- Cards no longer say "via you" for your own links while logged out.
+- Google login survives a reload: the token stays in the tab's sessionStorage until it expires (about an hour), instead of only in memory.
+- One status bar: the line above the links shows each stage of logging in, uploading, downloading and backing up, or the last thing done; clicking it (or a notice) opens the recent log, kept in this browser, with times and per-stage durations.  A failed background login now says why there.  The header's "logging in…" and "uploading…" are gone.
+- Removed: "yours" on cards, per-tag scores on multi-tag pages, the settings "Logged in" line, each source's storage kind, raw ID, sync line and "check now", and the backup line and "back up now" (backups still run weekly; they show in the log), plus the explanation lines under settings labels.
+
+---
+
 ## 2026-12-05
 
 - Project instructions moved to `AGENTS.md`; `CLAUDE.md` is now a symlink to it (workflow convention).

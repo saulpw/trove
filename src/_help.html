@@ -23,6 +23,7 @@
       <li><a href="#help-rating">Rating links</a></li>
       <li><a href="#help-usertags">User tags</a></li>
       <li><a href="#help-login">Logging in</a></li>
+      <li><a href="#help-status">Status bar</a></li>
       <li><a href="#help-following">Following</a></li>
       <li><a href="#help-adding">Adding links</a></li>
       <li><a href="#help-bookmarklet">Bookmarklet</a></li>
@@ -66,8 +67,10 @@
 
       <h3 id="help-sorting">Sorting &amp; filtering</h3>
       <ul>
+        <li><strong>Show</strong> &mdash; all links, or only the links you added or saved (your own trove)</li>
         <li><strong>Sort</strong> &mdash; newest first (default), oldest first, alphabetical, fewest tags (find under-tagged links), or random</li>
         <li><strong>Time period</strong> &mdash; filter links by when they were added (last day, week, month, year, or all time)</li>
+        <li>Show, Sort, View, and Time period remember their last choice in this browser</li>
       </ul>
 
       <h3 id="help-rating">Rating links</h3>
@@ -92,7 +95,10 @@
         <li><strong>Log in through Nextcloud</strong> &mdash; a Nextcloud window hands <span data-site>trove</span> a token that lasts 24 hours.  After that, saving stops with "Login expired" and <strong>login</strong> opens the window again; what you did in the meantime waits in the browser and goes out then.</li>
         <li><strong>Use an app password</strong> &mdash; make one in Nextcloud under Settings &gt; Security &gt; Devices &amp; sessions and paste it in with your login name.  It never lapses; revoke it in Nextcloud any time, and <strong>login</strong> asks for a new one.</li>
       </ul>
-      <p>Both cover your whole Nextcloud account, where Google Drive gives <span data-site>trove</span> only the files it made.  A Nextcloud user that holds only <code>trove/</code> limits what <span data-site>trove</span> can touch.  The settings page says which storage you are logged in to; logging out forgets the Nextcloud login on this browser.</p>
+      <p>Both cover your whole Nextcloud account, where Google Drive gives <span data-site>trove</span> only the files it made.  A Nextcloud user that holds only <code>trove/</code> limits what <span data-site>trove</span> can touch.  Logging out forgets the Nextcloud login on this browser.  A Google login lasts about an hour per tab, reloads included; after that <span data-site>trove</span> renews it in the background.</p>
+
+      <h3 id="help-status">Status bar</h3>
+      <p>The thin line above the links shows what <span data-site>trove</span> is doing (each stage of logging in, sending changes, downloading from people you follow, backing up), or the last thing it did.  Click it, or a notice, for the recent log with times and how long each stage took.  The log stays in this browser.</p>
 
       <h3 id="help-following">Following</h3>
       <p>The <strong>settings</strong> page (in the header) lists the troves you follow; their links and votes show up in yours.  It also holds your aliases (show links with one tag under other tags too; "treat as…" in a tag's menu does the same for one tag), your name, which people who follow you see as "via" on your links (a nickname they give you wins), and your follow link: anyone who opens it follows you.  Encrypt moves your trove to a new folder that only people with the new link can read.  The follow box takes a follow link, the Google Drive URL of someone's trove folder (unencrypted only), a Nextcloud share link to someone's trove folder, or a trove.jsonl URL.</p>
@@ -121,7 +127,7 @@
       <p>Some people's lists have their own address, like <a href="https://saul.goodlinks.pw">saul.goodlinks.pw</a>.  It shows only their links, and anyone can read it without following them or logging in.  Clicking <strong>save</strong> on a link opens a small <span data-site>trove</span> window that saves it to your own <span data-site>trove</span>.</p>
 
       <h3 id="help-extension">Browser extension</h3>
-      <p>On Firefox and Chrome the header's <strong>"add to <span data-site>trove</span>"</strong> installs an extension instead.  Its toolbar button (or Alt+Shift+T) opens the same panel on the page; Add saves straight to your Google Drive, and the panel says what it is doing (opening your trove, waiting for the Google login window, writing to Drive).</p>
+      <p>On Firefox the header shows <strong>"install Firefox extension"</strong> instead (Chrome gets <strong>"install Chrome extension"</strong> once its store listing exists).  Its toolbar button (or Alt+Shift+T) opens the same panel on the page; Add saves straight to your Google Drive, and the panel says what it is doing (opening your trove, waiting for the Google login window, writing to Drive).</p>
       <ul>
         <li>Pages that refuse extensions (browser settings pages, the add-on store, the PDF viewer) get the panel in its own small window instead</li>
         <li>When something fails, the toolbar button shows a red <strong>!</strong> until the next success; hover it for the reason.  The extension's options page logs every add and login.</li>

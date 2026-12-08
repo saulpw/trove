@@ -2,8 +2,9 @@ import type { Owner } from './backend/types';
 import { Archive } from './archive';
 import { archiveFold, archiveLinks } from './archive-view';
 import type { Folded } from './core/fold';
-import { ago, netLinks, type NetLink, type NetOptions } from './model';
+import { netLinks, type NetLink, type NetOptions } from './model';
 import type { OwnTrove } from './own';
+import type { StatusLog } from './statuslog';
 import type { SyncEngine } from './sync';
 
 const CHECK_MS = 10 * 60_000;
@@ -13,6 +14,7 @@ export interface ArchiveHost {
   engine: SyncEngine;
   own(): OwnTrove | null;
   render(): void;
+  log: StatusLog;
 }
 
 const $ = (id: string): HTMLElement => document.getElementById(id)!;
@@ -21,17 +23,16 @@ let host: ArchiveHost;
 let archive: Archive | null = null;
 let showArchive = false;
 let archived: Folded | null = null;
-let state = '';
 
 /** Wire the live/archive toggle and the backup controls; call once the engine exists. */
 export function initArchive(h: ArchiveHost): void {
   host = h;
   h.engine.subscribe(e => { if (e.type === 'fold') archived = null; });
+  showArchive = ($('view-select') as HTMLSelectElement).value === 'archive';
   $('view-select').addEventListener('change', e => {
     showArchive = (e.target as HTMLSelectElement).value === 'archive';
     h.render();
   });
-  $('backup-now').addEventListener('click', () => { void backupNow(); });
 }
 
 /** Links for the current view: the live fold, or everything ever seen with the gone ones marked. */
@@ -48,7 +49,7 @@ export async function connectArchive(owner: Owner, own: OwnTrove): Promise<void>
   try {
     await archive.restore(host.engine, own.follows());
   } catch (e) {
-    state = `Could not read the backup: ${(e as Error).message}`;
+    host.log.note(`backup: could not read it: ${(e as Error).message}`, true);
   }
   setTimeout(maybeBackup, FIRST_CHECK_MS);
   setInterval(maybeBackup, CHECK_MS);
@@ -59,28 +60,16 @@ function maybeBackup(): void {
   if (archive?.due() && !host.own()?.stalled && !st.queued && !st.downloading) void backupNow();
 }
 
-async function backupNow(): Promise<void> {
+export async function backupNow(): Promise<void> {
   if (!archive) return;
-  state = 'Backing up…';
-  renderBackup();
+  const task = host.log.start('backup', 'writing');
   try {
     await archive.backup(host.engine, new Set(host.own()?.follows().map(f => f.source)));
-    state = '';
     archived = null;
+    const info = archive.info;
+    task.done(info ? `${info.sources} sources, ${info.records} records, ${Math.max(1, Math.round(info.bytes / 1024))} KB` : 'done');
   } catch (e) {
-    state = `Backup failed, retrying: ${(e as Error).message}`;
+    task.fail(e);
   }
   host.render();
-}
-
-export function renderBackup(): void {
-  if (!host) return;
-  const info = archive?.info;
-  const kb = info ? Math.max(1, Math.round(info.bytes / 1024)) : 0;
-  $('backup-status').textContent = state || (!host.own()
-    ? ''
-    : info
-      ? `Last backup ${ago(info.at, Date.now())}: ${info.sources} sources, ${info.records} records, ${kb} KB.`
-      : 'Last backup: never.');
-  $('backup-now').hidden = !archive || state === 'Backing up…';
 }

@@ -131,3 +131,23 @@ test('fetchAppConfig reads the config function; a site without one is auth', asy
   const html = (async () => new Response('<html>', { headers: { 'content-type': 'text/html' } })) as unknown as typeof fetch;
   await assert.rejects(fetchAppConfig(html), (e: BackendError) => e.code === 'auth');
 });
+
+test('a reload keeps the token from the tab store: no Google request until it expires; another account or sign-out ignores or clears it', async () => {
+  const g = fakeGis();
+  const store = new Map<string, string>();
+  const tokenStore = { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => { store.set(k, v); } };
+  const sam = { sub: 'sub-sam', email: 'sam@example.com' };
+  const clock = { t: 0 };
+  const make = (user: GoogleUser | null) => new GisTokens({ clientId: async () => 'gcid', fetch: g.fetchFn, now: () => clock.t, loadGis: async () => {}, user, tokenStore });
+  assert.equal(await make(sam).token(), 'ya29.sam');
+  assert.equal(g.calls.length, 1);
+  const reloaded = make(sam);
+  assert.equal(await reloaded.token(), 'ya29.sam');
+  assert.equal(g.calls.length, 1, 'the saved token, no request');
+  assert.equal(make({ sub: 'sub-other', email: 'o@example.com' }).cached(), null, 'another account never uses it');
+  clock.t += 3_600_000;
+  await make(sam).token();
+  assert.equal(g.calls.length, 2, 'expired: renews');
+  reloaded.signOut();
+  assert.equal(make(sam).cached(), null, 'sign-out clears it');
+});

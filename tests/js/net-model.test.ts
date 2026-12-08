@@ -2,9 +2,10 @@ import './domstub';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { fold } from '../../src/net/core/fold';
+import { scoreOf } from '../../src/net/core/score';
 import { renderNetCards } from '../../src/net/cards';
 import {
-  addParams, ago, appPath, kindLabel, myVotes, netLinks, nextVote, progress, publicVia, ratingsOf, ratingsToVotes, saveFields, sourceLabel, voteTags,
+  addParams, ago, appPath, myVotes, netLinks, nextVote, progress, publicVia, ratingsOf, ratingsToVotes, saveFields, sourceLabel, voteTags,
 } from '../../src/net/model';
 import { SELF, type SourceStatus, type SyncStatus } from '../../src/net/sync';
 import { link, src, U, vote } from './core-fixtures';
@@ -53,7 +54,8 @@ test('netLinks: provenance, scores, exclusions, and per-tag scores', () => {
   assert.deepEqual([c.holders, c.upvoters, c.via, c.title], [[], [B], 'trove.example', 'C']);
   assert.deepEqual(netLinks(f, ['games', '-retro']).map(l => l.url).sort(), [U('c'), U('mine')]);
   const both = netLinks(f, ['games', 'retro']);
-  assert.deepEqual(both.map(l => [l.url, l.tagScores]), [[U('a'), [['games', 3], ['retro', 1]]]]);
+  assert.deepEqual(both.map(l => l.url), [U('a')]);
+  assert.deepEqual(['games', 'retro'].map(t => scoreOf(f, U('a'), t).score), [3, 1]);
   assert.deepEqual(myVotes(f, U('a'), ['games', 'retro']), [1, 0]);
   assert.deepEqual(ratingsOf(f, both, ['games', 'retro']), { [U('a')]: 1 });
 });
@@ -133,9 +135,3 @@ test('a save credits the kind of source, never its read key', () => {
   assert.equal(publicVia('other'), 'follow');
 });
 
-test('settings name each source\'s storage', () => {
-  assert.equal(kindLabel({ kind: 'url', url: 'https://x.example/' }), 'web');
-  assert.equal(kindLabel({ kind: 'drive', folderId: 'f', key: 'k' }), 'Drive, encrypted');
-  assert.equal(kindLabel({ kind: 'nc', base: 'https://nc.test', token: 't' }), 'Nextcloud');
-  assert.equal(kindLabel({ kind: 'nc', base: 'https://nc.test', token: 't', key: 'k', vocab: true }), 'Nextcloud, encrypted, vocabulary');
-});

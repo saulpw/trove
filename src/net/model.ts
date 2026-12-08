@@ -4,9 +4,9 @@ import { RATE } from './backend/rate';
 import { aliasResolver, noExpand, type Expand } from './core/aliases';
 import type { Folded } from './core/fold';
 import { LIMITS, normUrl, splitTags, type SaveRec, type Vote } from './core/records';
-import { scoreOf, view } from './core/score';
+import { view } from './core/score';
 import type { FollowTarget } from './core/share';
-import type { SourceStatus, SyncStatus } from './sync';
+import type { SyncStatus } from './sync';
 import { SELF } from './sync';
 
 export const BASE = '';
@@ -24,8 +24,6 @@ export interface NetLink extends Link {
   holders: string[];
   /** brought in by an upvote alone */
   upvoters: string[];
-  /** score per active tag, shown when the filter has more than one */
-  tagScores: [string, number][];
   mine: boolean;
   /** the title, when it came from the owner or a holder: all an own vote or save may copy */
   copyTitle?: string;
@@ -69,12 +67,6 @@ export function sourceLabel(id: string, names?: ReadonlyMap<string, string>): st
   return id;
 }
 
-/** The settings page's word for a source's storage. */
-export function kindLabel(t: FollowTarget): string {
-  const kind = t.kind === 'url' ? 'web' : `${t.kind === 'nc' ? 'Nextcloud' : 'Drive'}${t.key ? ', encrypted' : ''}`;
-  return t.vocab ? `${kind}, vocabulary` : kind;
-}
-
 /** Tags a vote applies to: every included filter tag, or '' (the URL in general) at the root. */
 export const voteTags = (filter: readonly string[]): string[] => {
   const inc = filter.filter(t => !t.startsWith('-'));
@@ -89,13 +81,17 @@ export const vocabSources = (follows: readonly { source: string; target: FollowT
 export const expandFor = (f: Folded, follows: readonly { source: string; target: FollowTarget }[]): Expand =>
   aliasResolver(f, SELF, vocabSources(follows));
 
-export interface NetOptions { expand?: Expand; names?: ReadonlyMap<string, string> }
+export interface NetOptions {
+  expand?: Expand;
+  names?: ReadonlyMap<string, string>;
+  /** logged out, the owner's folder read as a source: left out of "via" like own records */
+  ownSource?: string;
+}
 
 /** Scored, filtered links as the shared filter/sort/render code expects them. */
 export function netLinks(f: Folded, filter: readonly string[], o: NetOptions = {}): NetLink[] {
   const inc = filter.filter(t => !t.startsWith('-'));
   const exc = filter.filter(t => t.startsWith('-'));
-  const tags = voteTags(filter);
   const expand = o.expand ?? noExpand;
   return view(f, inc, { self: SELF, expand }).map((s): NetLink => {
     const link: NetLink = {
@@ -104,11 +100,10 @@ export function netLinks(f: Folded, filter: readonly string[], o: NetOptions = {
       title: s.title,
       tags: s.tags.join(' '),
       sources: [...s.holders, ...s.via],
-      via: [...s.holders, ...s.via].filter(a => a !== SELF).map(a => sourceLabel(a, o.names)).join(', '),
+      via: [...s.holders, ...s.via].filter(a => a !== SELF && a !== o.ownSource).map(a => sourceLabel(a, o.names)).join(', '),
       score: s.score,
       holders: s.holders,
       upvoters: s.via,
-      tagScores: tags.length > 1 ? tags.map(t => [t, scoreOf(f, s.url, t, expand).score]) : [],
       mine: s.holders.includes(SELF),
     };
     if (s.titleBy === SELF || (s.titleBy && s.holders.includes(s.titleBy))) link.copyTitle = s.title;
@@ -197,15 +192,6 @@ export function ago(ms: number, now: number): string {
   if (s < 3600) return `${Math.floor(s / 60)} min ago`;
   if (s < 86400) return `${Math.floor(s / 3600)} h ago`;
   return `${Math.floor(s / 86400)} d ago`;
-}
-
-export function sourceLine(s: SourceStatus, now: number): string {
-  const parts = [s.checking ? 'checking…' : `synced ${ago(s.listedAt, now)}`, `${s.have}/${s.files} files`];
-  if (s.vanished) parts.push('folder gone (deleted or unshared); its links stay in the archive view');
-  if (s.queued) parts.push(`${s.queued} queued`);
-  if (s.unreadable) parts.push(`${s.unreadable} unreadable (wrong or missing key?)`);
-  if (s.rejected) parts.push(`${s.rejected} records rejected`);
-  return parts.join(' · ');
 }
 
 /** Cold-start progress across all sources, or null when nothing is waiting. */

@@ -92,12 +92,19 @@ export interface GisDeps {
   /** the account remembered from an earlier visit, for silent renewal */
   user?: GoogleUser | null;
   onUser?: (u: GoogleUser | null) => void;
+  /** where the token outlives a reload (the tab's sessionStorage); without one it is in memory only */
+  tokenStore?: { getItem(k: string): string | null; setItem(k: string, v: string): void } | null;
+  /** each stage of getting a token, for the status bar */
+  onStep?: (msg: string) => void;
 }
 
-/** Google Identity Services token client: token in memory only, silent renewal by `login_hint`, popup fallback. */
+export const TOKEN_KEY = 'trove-net-google-token';
+type Held = { accessToken: string; expiresAt: number; sub: string };
+
+/** Google Identity Services token client: the token in memory and the tab's sessionStorage (so a reload keeps it), silent renewal by `login_hint`, popup fallback. */
 export class GisTokens implements TokenSource {
   user: GoogleUser | null;
-  private tok: { accessToken: string; expiresAt: number } | null = null;
+  private tok: Held | null = null;
   private signingIn: Promise<GoogleUser> | null = null;
   /** the account that last left a Drive box unticked: the retry popup goes straight back to it */
   private scopeHint = '';
@@ -109,6 +116,17 @@ export class GisTokens implements TokenSource {
     this.user = deps.user ?? null;
     this.fetch = deps.fetch ?? ((...a) => fetch(...a));
     this.now = deps.now ?? Date.now;
+    try {
+      const held = JSON.parse(deps.tokenStore?.getItem(TOKEN_KEY) || 'null') as Held | null;
+      if (held && typeof held.accessToken === 'string' && held.sub === this.user?.sub) this.tok = held;
+    } catch { /* none, or storage blocked */ }
+  }
+
+  private step(msg: string): void { this.deps.onStep?.(msg); }
+
+  private hold(tok: Held | null): void {
+    this.tok = tok;
+    try { this.deps.tokenStore?.setItem(TOKEN_KEY, tok ? JSON.stringify(tok) : ''); } catch { /* storage blocked */ }
   }
 
   private ready(): Promise<[string, void]> {
@@ -120,7 +138,9 @@ export class GisTokens implements TokenSource {
   warm(): void { this.ready().catch(() => {}); }
 
   private async request(prompt: string | undefined, hint: string): Promise<{ t: TokenResponse; info: Record<string, string> }> {
+    this.step('loading Google sign-in');
     const [id] = await this.ready();
+    this.step(prompt === '' ? 'asking Google for a token in the background' : 'waiting for the Google window');
     const gis = (globalThis as unknown as { google: Gis }).google;
     const t = await new Promise<TokenResponse>((resolve, reject) => {
       gis.accounts.oauth2.initTokenClient({
@@ -134,6 +154,7 @@ export class GisTokens implements TokenSource {
         error_callback: e => reject(gisError(e)),
       }).requestAccessToken();
     });
+    this.step('checking the token with Google');
     const res = await this.fetch(TOKENINFO, {
       method: 'POST',
       headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
@@ -148,7 +169,7 @@ export class GisTokens implements TokenSource {
       throw notGranted(missing);
     }
     this.scopeHint = '';
-    this.tok = { accessToken: t.access_token!, expiresAt: this.now() + (Number(t.expires_in) || 3600) * 1000 };
+    this.hold({ accessToken: t.access_token!, expiresAt: this.now() + (Number(t.expires_in) || 3600) * 1000, sub: info.sub });
     return { t, info };
   }
 
@@ -161,7 +182,7 @@ export class GisTokens implements TokenSource {
     this.signingIn ??= (async () => {
       const { info } = await this.request(undefined, hint || this.scopeHint);
       if (sub && info.sub !== sub) {
-        this.tok = null;
+        this.hold(null);
         throw new BackendError('auth', 'Google answered for a different account than the one signed in here.  Sign out to switch accounts.');
       }
       const user = { sub: info.sub, email: verifiedEmail(info) };
@@ -176,7 +197,7 @@ export class GisTokens implements TokenSource {
     const user = this.user!;
     const { info } = await this.request('', user.email);
     if (info.sub !== user.sub) {
-      this.tok = null;
+      this.hold(null);
       throw new BackendError('auth', 'Google answered for a different account');
     }
     return this.tok!.accessToken;
@@ -186,6 +207,7 @@ export class GisTokens implements TokenSource {
   async token(interactive = false): Promise<string> {
     const t = this.fresh();
     if (t) return t;
+    if (this.tok) this.step('the saved token expired');
     if (interactive) {
       await this.signIn();
       return this.fresh() ?? Promise.reject(new BackendError('auth', 'Google Drive access was not granted'));
@@ -199,12 +221,12 @@ export class GisTokens implements TokenSource {
     return this.fresh() ?? Promise.reject(new BackendError('auth', 'Google Drive access was not granted'));
   }
 
-  drop(): void { this.tok = null; }
+  drop(): void { this.hold(null); }
 
   cached(): string | null { return this.fresh(); }
 
   signOut(): void {
-    this.tok = null;
+    this.hold(null);
     this.user = null;
     this.deps.onUser?.(null);
   }
