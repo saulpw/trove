@@ -6,7 +6,7 @@ import type { Reader } from '../src/net/backend/types';
 
 /** Python's json.dumps: `", "` and `": "` separators, non-ASCII as \uXXXX, so new lines match the log's. */
 function pyJson(o: Record<string, string>): string {
-  const str = (s: string) => JSON.stringify(s).replace(/[\u007f-￿]/g, c => `\\u${c.charCodeAt(0).toString(16).padStart(4, '0')}`);
+  const str = (s: string) => JSON.stringify(s).replace(/[\u0080-\uffff]/g, c => `\\u${c.charCodeAt(0).toString(16).padStart(4, '0')}`);
   return `{${Object.entries(o).map(([k, v]) => `${str(k)}: ${str(v)}`).join(', ')}}`;
 }
 
