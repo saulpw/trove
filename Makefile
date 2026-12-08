@@ -149,6 +149,7 @@ test-csp:
 
 test-net-ui: build
 	${PLAYWRIGHT_PY} tests/check_net_ui.py ${BUILDDIR} ${SHOTS}
+	${PLAYWRIGHT_PY} tests/check_pinned.py ${BUILDDIR}
 
 test-real-drive: build
 	npx esbuild tests/real/realdrive.ts --bundle --outfile=${BUILDDIR}/realdrive.js

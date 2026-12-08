@@ -1,5 +1,11 @@
 # CHANGELOG
 
+## 2026-12-07
+
+- saul.goodlinks.pw shows Saul's links (the trove.saul.pw list) to anyone, without following or logging in.  It is read-only; save on a card opens goodlinks.pw's add window, which saves the link to your own goodlinks.  Other names can be added the same way.
+
+---
+
 ## 2026-12-05
 
 - Project instructions moved to `AGENTS.md`; `CLAUDE.md` is now a symlink to it (workflow convention).

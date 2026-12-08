@@ -13,6 +13,7 @@ import { connectArchive, initArchive, renderBackup, viewLinks } from './archive-
 import { fold, type Folded } from './core/fold';
 import { PROFILE_FIELDS, type LinkRec, type SaveRec } from './core/records';
 import { formatFollow, parseFollow, sourceId, type FollowTarget } from './core/share';
+import { pinnedSite } from './pinned';
 import { initAliasPanel } from './alias-panel';
 import { renderNetCards } from './cards';
 import { FOLLOWS_KEY, handOver, LocalFollows, NAMES_KEY, withVocab, type Follows } from './follows';
@@ -35,6 +36,7 @@ const $ = <T extends HTMLElement = HTMLElement>(id: string): T => document.getEl
 
 const kv = storage(location.search);
 const fake = isFake(location.search);
+const pinned = fake ? null : pinnedSite(location.origin);
 let backend: Backend;
 let engine: SyncEngine;
 const local = new LocalFollows(kv);
@@ -110,7 +112,8 @@ function say(msg: string): void {
 }
 
 function needOwn(what: string): OwnTrove | null {
-  if (!own) say(`Login to ${what}.`);
+  if (pinned) say(`Save a link to ${new URL(pinned.home).hostname} to ${what}.`);
+  else if (!own) say(`Login to ${what}.`);
   return own;
 }
 
@@ -136,7 +139,7 @@ function renderLinks(): void {
   if (!shown.length) {
     box.innerHTML = `<div class="empty">${showingHidden ? 'No hidden links.' : 'No links.'}</div>`;
   } else {
-    box.innerHTML = renderNetCards(shown, { votes: url => myVotes(folded, url, tags), signedIn: !!own });
+    box.innerHTML = renderNetCards(shown, { votes: url => myVotes(folded, url, tags), signedIn: !!own, pinned: !!pinned });
   }
   renderTagSidebar(list, tagFilter);
   const n = shown.length;
@@ -155,9 +158,13 @@ function vote(el: HTMLElement, dir: 1 | -1): void {
 }
 
 function save(el: HTMLElement): void {
+  const l = shown.find(x => x.url === el.closest<HTMLElement>('.link')!.dataset.url);
+  if (pinned) {
+    if (l) window.open(`${pinned.home}/_submit?${new URLSearchParams({ url: l.url, title: l.title ?? '', tags: l.tags ?? '', notes: l.notes ?? '' })}`, 'trove-submit', 'popup,width=420,height=240');
+    return;
+  }
   const o = needOwn('save links');
   if (!o) return;
-  const l = shown.find(x => x.url === el.closest<HTMLElement>('.link')!.dataset.url);
   const f = l && saveFields(l);
   if (f) o.save(f);
 }
@@ -759,11 +766,19 @@ function wire(): void {
   initShare();
 }
 
+/** A pinned subdomain's header: only the way home. */
+function wirePinned(home: string): void {
+  document.body.classList.add('pinned');
+  const a = Object.assign(document.createElement('a'), { id: 'home-link', href: home, textContent: new URL(home).hostname });
+  $('auth-container').append(a);
+}
+
 async function main(): Promise<void> {
   wire();
+  if (pinned) wirePinned(pinned.home);
   const google = rememberedUser(kv);
   backend = await createBackend(location.search, google, kv);
-  if (backend.owner) backend.warm?.();
+  if (backend.owner && !pinned) backend.warm?.();
   const store = await idbStore(fake ? FAKE_DB : undefined).catch(() => memoryStore());
   ownOpts = {
     storage: kv,
@@ -784,6 +799,13 @@ async function main(): Promise<void> {
     if (onSettingsPage()) renderSettings();
     renderBanner();
   });
+  if (pinned) {
+    await engine.use({ follows: () => [{ target: pinned.target }], subscribe: () => () => {} });
+    await engine.start();
+    void engine.checkNow(sourceId(pinned.target)).catch(() => {});
+    render();
+    return;
+  }
   await engine.use(loggedOut);
   await engine.start();
   // the site linkset changes with each deploy: list it on every load, not on the hourly schedule

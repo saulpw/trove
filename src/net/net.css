@@ -122,3 +122,5 @@ header { flex-wrap: wrap; gap: 0.5rem; }
 #settings-view h2:first-child { margin-top: 0; }
 #my-follow, #name-form { margin: 0.8rem 0; }
 #my-follow label, #name-form label { display: block; color: var(--color-text-muted); font-size: var(--text-md); margin-bottom: 0.3rem; }
+
+body.pinned #auth-container > :not(#home-link) { display: none !important; }
