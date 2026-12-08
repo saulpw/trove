@@ -7,7 +7,7 @@
 ---
 
 - saul.goodlinks.pw loads faster: the linkset is sent compressed (about a third of the bytes), kept on Netlify's edge until the next deploy, and its download starts before the rest of the page sets up.  Repeat visits show the last copy at once and refresh it behind.
-- saul.goodlinks.pw has no save buttons: it is read-only.
+- saul.goodlinks.pw shows save only to visitors logged in on goodlinks.pw (a small login-flag cookie shared by goodlinks.pw and its subdomains); save opens goodlinks.pw's add window as before.
 
 ---
 

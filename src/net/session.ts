@@ -92,3 +92,14 @@ export function forgetAccount(kv: KV | null): void {
     try { kv?.setItem(k, ''); } catch { /* storage blocked */ }
   }
 }
+
+/** A flag cookie on the home domain, so `<name>.<home>` (same site, other origin) knows to offer save; no token, no email. */
+export const LOGIN_COOKIE = 'trove_in';
+
+export function markLogin(on: boolean, search = location.search): void {
+  if (isFake(search)) return;
+  const secure = location.protocol === 'https:' ? '; Secure' : '';
+  document.cookie = `${LOGIN_COOKIE}=${on ? '1' : ''}; Domain=${location.hostname}; Path=/; Max-Age=${on ? 30 * 86400 : 0}; SameSite=Lax${secure}`;
+}
+
+export const loginMarked = (): boolean => document.cookie.split(/;\s*/).includes(`${LOGIN_COOKIE}=1`);

@@ -24,7 +24,7 @@ import {
 } from './model';
 import { NAME_MAX, OwnTrove, ROTATION_CHECK_MS, type OwnOptions } from './own';
 import { idbQueue, queueDb } from './queue';
-import { CHANNEL, forgetAccount, IMPORTED_KEY, OWN_KEY, rememberedUser, rememberTags, storage } from './session';
+import { CHANNEL, forgetAccount, IMPORTED_KEY, loginMarked, markLogin, OWN_KEY, rememberedUser, rememberTags, storage } from './session';
 import { StatusLog } from './statuslog';
 import { initStatusUi, logSync, renderStatus } from './status-ui';
 import { SELF, SyncEngine, type FollowList, type SyncStatus } from './sync';
@@ -176,7 +176,7 @@ function renderLinks(): void {
   if (!shown.length) {
     box.innerHTML = `<div class="empty">${showingHidden ? 'No hidden links.' : 'No links.'}</div>`;
   } else {
-    box.innerHTML = renderNetCards(shown, { votes: url => myVotes(folded, url, tags), signedIn: !!own, pinned: !!pinned });
+    box.innerHTML = renderNetCards(shown, { votes: url => myVotes(folded, url, tags), signedIn: pinned ? loginMarked() : !!own, pinned: !!pinned });
   }
   renderTagSidebar(list, tagFilter);
   const n = shown.length;
@@ -196,6 +196,10 @@ function vote(el: HTMLElement, dir: 1 | -1): void {
 
 function save(el: HTMLElement): void {
   const l = shown.find(x => x.url === el.closest<HTMLElement>('.link')!.dataset.url);
+  if (pinned) {
+    if (l) window.open(`${pinned.home}/_submit?${new URLSearchParams({ url: l.url, title: l.title ?? '', tags: l.tags ?? '', notes: l.notes ?? '' })}`, 'trove-submit', 'popup,width=420,height=240');
+    return;
+  }
   const o = needOwn('save links');
   if (!o) return;
   const f = l && saveFields(l);
@@ -540,6 +544,7 @@ async function connect(interactive: boolean): Promise<void> {
   }
   own = o;
   rememberOwn(o);
+  markLogin(true);
   say('');
   task.step('moving this browser\'s follows in');
   if (await handOver(engine, local, o)) await o.flush().catch(saveFailed);
@@ -694,6 +699,7 @@ async function signOut(): Promise<void> {
   engine.stop();
   backend.signOut?.();
   forgetAccount(kv);
+  markLogin(false);
   channel?.postMessage(SIGNED_OUT);
   await deleteStore(fake ? FAKE_DB : undefined).catch(e => console.error('cache delete:', e));
   await deleteStore(queueDb(fake)).catch(e => console.error('queue delete:', e));

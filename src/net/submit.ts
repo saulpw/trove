@@ -3,7 +3,7 @@ import type { Backend } from './backend/types';
 import { addParams } from './model';
 import { OwnTrove, type OwnOptions } from './own';
 import { idbQueue, queueDb } from './queue';
-import { CHANNEL, rememberedProvider, rememberedUser, storage } from './session';
+import { CHANNEL, markLogin, rememberedProvider, rememberedUser, storage } from './session';
 
 const $ = (id: string): HTMLElement => document.getElementById(id)!;
 
@@ -68,6 +68,7 @@ async function submit(interactive: boolean): Promise<void> {
     status(interactive ? (e as Error).message : '', interactive ? 'err' : '');
     return;
   }
+  markLogin(true);
   showLogin(false);
   status('Submitting...');
   own.addLink({ url: link.url, tags: link.tags, ...(link.title ? { title: link.title } : {}), ...(link.notes ? { desc: link.notes } : {}) });
