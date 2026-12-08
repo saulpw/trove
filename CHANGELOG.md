@@ -2,6 +2,11 @@
 
 ## 2026-12-07
 
+- Login in the background: a reload with a remembered login keeps every followed source's cached files and shows them at once, instead of deleting them and downloading them all again after the login.  The login reads your files a few at a time, reads the backup in the background unless a followed source is new to this browser, and compacts after it finishes rather than before.  While a remembered login opens, your own folder is not also downloaded the logged-out way.
+- Sync redraws the page at most once a second while downloads run, so clicks and scrolling don't wait on it.
+
+---
+
 - Status bar: no "just now" age on the bar (the log keeps times).  Log lines about a followed source show its current name (nickname, else the name it publishes), even for lines logged before the name arrived.
 
 ---

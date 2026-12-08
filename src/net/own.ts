@@ -182,6 +182,19 @@ interface Journal {
   drop(ids: readonly string[]): void;
 }
 
+const READS_AT_ONCE = 4;
+
+/** `fn` over `items`, at most `n` running; the first failure rejects once the running ones settle. */
+async function pool<T>(items: readonly T[], n: number, fn: (x: T) => Promise<void>): Promise<void> {
+  let next = 0;
+  const worker = async (): Promise<void> => {
+    while (next < items.length) await fn(items[next++]);
+  };
+  const runs = Array.from({ length: Math.min(n, items.length) }, worker);
+  const failed = (await Promise.allSettled(runs)).find((r): r is PromiseRejectedResult => r.status === 'rejected');
+  if (failed) throw failed.reason;
+}
+
 const same = <T>(a: readonly T[], b: readonly T[]): boolean => a.length === b.length && a.every((x, i) => x === b[i]);
 
 /** Records merged by op ID from every file in a space, plus this device's unwritten ones. */
@@ -240,8 +253,9 @@ class OpLog<R extends Stamped> {
     for (let tries = 0; ; tries++) {
       listed ??= (await this.space.list()).filter(f => f.kind !== 'other');
       let gone = false;
-      for (const f of listed) {
-        if (this.files.has(f.id) || this.unreadable.has(f.id)) continue;
+      const todo = listed.filter(f => !this.files.has(f.id) && !this.unreadable.has(f.id));
+      // a few reads at once: each is a round trip, and a login waits on all of them
+      await pool(todo, READS_AT_ONCE, async f => {
         try {
           const recs = await this.space.decode(await this.space.read(f));
           for (const r of recs) this.recs.set(r.id, r);
@@ -251,7 +265,7 @@ class OpLog<R extends Stamped> {
           else if (e instanceof CodecError) this.unreadable.add(f.id);
           else throw e;
         }
-      }
+      });
       if (!gone || tries >= 2) return (this.seen = listed);
       listed = undefined;
     }
@@ -372,7 +386,8 @@ export class OwnTrove {
     opts.onStep?.('connecting to your storage');
     const t = new OwnTrove(owner, await owner.connect(interactive), opts);
     opts.onStep?.('reading your trove');
-    await t.refresh();
+    // compaction (a write) runs after the login, not before it
+    await t.refresh(false);
     opts.onStep?.('checking for unsent changes');
     await t.restore();
     return t;
@@ -479,13 +494,14 @@ export class OwnTrove {
   }
 
   /** Re-read both spaces (files already read are immutable, so only new ones download), then compact whatever is due; a failed compaction goes to `onError`. */
-  async refresh(): Promise<void> {
+  async refresh(waitCompact = true): Promise<void> {
     await this.watch(this.serial(async () => {
       await this.checkRotation();
       await this.pub.load();
       this.notify();
     }), false);
-    await this.compact(false).catch(e => this.opts.onError?.(e));
+    const compacting = this.compact(false).catch(e => this.opts.onError?.(e));
+    if (waitCompact) await compacting;
   }
 
   /** An ops file from before today (local time), or more of them than the cap allows. */

@@ -84,10 +84,13 @@ function withSite(list: FollowList): FollowList {
   };
 }
 
+/** A remembered login still opening: the own folder waits for it, instead of downloading here and again by the login. */
+let resuming = false;
+
 /** Logged out: this browser's follows and votes, plus the owner's own folder read like any other source. */
 const loggedOut: FollowList = withSite({
   follows: () => {
-    const t = rememberedOwn();
+    const t = resuming ? null : rememberedOwn();
     return t ? [...local.follows(), { target: t }] : local.follows();
   },
   subscribe: fn => local.subscribe(fn),
@@ -104,6 +107,18 @@ function ownSource(): string | undefined {
 function isMine(l: NetLink): boolean {
   const s = ownSource();
   return l.mine || (!!s && l.holders.includes(s));
+}
+
+/** Logged out with a login on its way: what the cache holds stays followed alongside the browser's own list. */
+function keepCached(list: FollowList, cached: readonly FollowTarget[]): FollowList {
+  return {
+    ...list,
+    follows: () => {
+      const own = list.follows();
+      const ids = new Set(own.map(f => sourceId(f.target)));
+      return [...own, ...cached.filter(t => !ids.has(sourceId(t))).map(target => ({ target }))];
+    },
+  };
 }
 
 /** Labels for sources: the owner's nicknames over the names sources publish; logged out, the owner's own folder reads as "you". */
@@ -426,6 +441,23 @@ function renderPending(): void {
   const n = own?.pending() ?? 0;
   btn.hidden = uploading || !n;
   btn.textContent = `${n} unsent`;
+}
+
+const SYNC_RENDER_MS = 1000;
+let renderTimer: ReturnType<typeof setTimeout> | null = null;
+let lastFoldRender = 0;
+
+/** A new fold redraws at most once a frame, and once a second while downloads run, so a long sync never starves clicks; user actions still call render() at once. */
+function renderSoon(): void {
+  if (renderTimer !== null) return;
+  const syncing = status.downloading > 0 || status.queued > 0;
+  const wait = syncing ? Math.max(0, lastFoldRender + SYNC_RENDER_MS - Date.now()) : 0;
+  renderTimer = setTimeout(() => requestAnimationFrame(() => {
+    renderTimer = null;
+    lastFoldRender = Date.now();
+    rememberTags(kv, tagsInUse(folded));
+    render();
+  }), wait);
 }
 
 function render(): void {
@@ -829,8 +861,7 @@ async function main(): Promise<void> {
   engine.subscribe(e => {
     if (e.type === 'fold') {
       folded = e.folded;
-      rememberTags(kv, tagsInUse(folded));
-      render();
+      renderSoon();
       return;
     }
     status = e.status;
@@ -845,16 +876,26 @@ async function main(): Promise<void> {
     render();
     return;
   }
-  await engine.use(loggedOut);
+  // start with no list, so the cache loads whole; then a remembered login keeps every cached source
+  // until it opens (dropping them would mean downloading them all again after it)
   await engine.start();
+  const resume = !!(fake || google.user || routed()?.ncOwner);
+  resuming = resume;
+  const cached = engine.dump().map(d => d.target);
+  await engine.use(resume ? keepCached(loggedOut, cached) : loggedOut);
   // the site linkset changes with each deploy: list it on every load, not on the hourly schedule
   if (!fake) void engine.checkNow(sourceId(siteLinks)).catch(() => {});
   initChannel();
   window.addEventListener('storage', e => { if (e.key === BUDGET_KEY) engine.resume(); });
-  if (fake || google.user || routed()?.ncOwner) await connect(false);
+  (window as unknown as { troveNet: unknown }).troveNet = fake ? { backend, engine, own: () => own, backup: backupNow } : undefined;
+  if (resume) {
+    await connect(false);
+    resuming = false;
+    // the login failed: show the own folder read-only after all
+    if (!own) await engine.use(keepCached(loggedOut, cached));
+  }
   takeFollowFragment();
   render();
-  (window as unknown as { troveNet: unknown }).troveNet = fake ? { backend, engine, own: () => own, backup: backupNow } : undefined;
 }
 
 void main();

@@ -46,11 +46,12 @@ export function viewLinks(live: Folded, filter: readonly string[], o: NetOptions
 /** Before the engine takes the owner's follows: seed whatever the archive covers, then back up weekly while open. */
 export async function connectArchive(owner: Owner, own: OwnTrove): Promise<void> {
   archive = new Archive(owner, own.device);
-  try {
-    await archive.restore(host.engine, own.follows());
-  } catch (e) {
+  const restoring = archive.restore(host.engine, own.follows()).catch(e => {
     host.log.note(`backup: could not read it: ${(e as Error).message}`, true);
-  }
+  });
+  // only a source this device has never listed takes a seed; otherwise the read runs in the background
+  const known = new Set(host.engine.dump().filter(d => d.listedAt > 0).map(d => d.id));
+  if (own.follows().some(f => !known.has(f.source))) await restoring;
   setTimeout(maybeBackup, FIRST_CHECK_MS);
   setInterval(maybeBackup, CHECK_MS);
 }

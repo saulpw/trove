@@ -199,7 +199,7 @@ test('no compaction while every ops file is from today', async () => {
   assert.deepEqual(await kinds(), { pub: ['ops', 'ops', 'ops'], priv: ['ops', 'ops', 'ops'] });
 });
 
-test('an ops file from before today: compacted when the app opens, never by the add popup', async () => {
+test('an ops file from before today: compacted in the background when the app opens, never by the add popup', async () => {
   const { acct, clock, kv, queue, open, kinds, published } = browser(local(1, 23));
   const me = await open();
   me.addLink({ url: 'https://a.example/', tags: 'x' });
@@ -213,6 +213,8 @@ test('an ops file from before today: compacted when the app opens, never by the 
   assert.deepEqual(await kinds(), { pub: ['ops', 'ops'], priv: ['ops'] });
 
   const next = await open();
+  // open doesn't wait for the compaction; a second compact queues behind it and finds nothing due
+  assert.equal(await next.compact(false), false);
   assert.deepEqual(await kinds(), { pub: ['snapshot'], priv: ['snapshot'] });
   assert.deepEqual(await published(), ['https://a.example/', 'https://b.example/']);
   assert.equal(next.follows().length, 1);

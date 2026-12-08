@@ -230,6 +230,8 @@ def check(run):
     pg.evaluate("() => window.troveNet.own().flush()")
     pg.goto(run.base + "/games/roguelike?backend=fake")
     brogue = "https://brogue.dev/"
+    # the cached cards show before the background login ends; votes here go to the own trove
+    expect(pg.locator("#account")).to_have_text("me@example.com", timeout=10000)
     expect(run.card(brogue)).to_be_visible()
     run.card(brogue).locator('[data-act="down"]').click()
     expect(run.card(brogue)).to_be_hidden()
@@ -433,6 +435,10 @@ def check(run):
         pg.wait_for_function("() => window.troveNet?.own()")
 
     reopen(run.base + "/?backend=fake")
+    expect(pg.locator("#account")).to_have_text("me@example.com", timeout=10000)
+    pg.wait_for_timeout(1500)
+    reads = pg.evaluate("() => window.troveNet.backend.calls.filter(c => c.op === 'read').length")
+    assert reads == 0, f"a reload with a remembered login downloads nothing it has cached ({reads} reads)"
     before = run.own(votes)
     pg.evaluate(no_keepalive)
     run.card(nethack).locator('[data-act="up"]').click()
