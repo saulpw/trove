@@ -2,7 +2,7 @@
 
 ## 2026-12-07
 
-- `make drive-links` copies new links from Saul's goodlinks Drive trove into the links branch, so trove.saul.pw keeps every link.  In the cbox it runs every 10 minutes and downloads only when the Drive folder changed.
+- `make drive-links` copies new links from Saul's goodlinks Drive trove into the links branch, so trove.saul.pw keeps every link.  In the cbox it runs every 10 minutes and downloads only when the Drive folder changed, and deploys trove.saul.pw when it added links.
 
 ---
 

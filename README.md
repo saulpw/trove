@@ -213,8 +213,9 @@ deploy-links` publishes it.  It needs the follow link from the settings page
 per cbox, started by `.meta/cbox-init.sh`).  It downloads only when the
 folder's listing changed since the last run, so it stays inside the Drive
 download budget shared with the browser on the same network, and it logs
-commits and errors to `~/.cache/trove/drive-links.log`.  It commits locally;
-`make deploy-links` still publishes.
+commits, deploys and errors to `~/.cache/trove/drive-links.log`.  Whenever the
+local `links` branch is ahead of GitHub, it runs `make deploy-links` (push and
+Netlify build), so a deploy that failed is retried next round.
 
 ### Nextcloud
 
