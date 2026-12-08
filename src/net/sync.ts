@@ -493,9 +493,10 @@ export class SyncEngine {
     if (!current()) return;
     this.resume();
     await this.cache.putFile(s.state.id, meta, bytes, this.clock.now());
-    s.fetched = (s.fetched ?? 0) + 1;
     await this.decode(s, meta.id, bytes);
     this.jobs.delete(meta.id);
+    // counted with the fold that holds it, so a status never names the download before its profile is in
+    s.fetched = (s.fetched ?? 0) + 1;
     this.foldDirty = true;
     if (this.live(s)) await this.pruneIfComplete(s);
   }

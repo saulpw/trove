@@ -2,6 +2,10 @@
 
 ## 2026-12-07
 
+- Status bar: no "just now" age on the bar (the log keeps times).  Log lines about a followed source show its current name (nickname, else the name it publishes), even for lines logged before the name arrived.
+
+---
+
 - saul.goodlinks.pw shows Saul's links (the trove.saul.pw list) to anyone, without following or logging in.  It is read-only; save on a card opens goodlinks.pw's add window, which saves the link to your own goodlinks.  Other names can be added the same way.
 
 ---

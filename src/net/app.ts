@@ -812,7 +812,7 @@ function wirePinned(home: string): void {
 
 async function main(): Promise<void> {
   wire();
-  initStatusUi(log, () => renderStatus(log, progress(status)));
+  initStatusUi(log, () => renderStatus(log, progress(status)), id => sourceLabel(id, viaNames()));
   if (pinned) wirePinned(pinned.home);
   const google = rememberedUser(kv);
   backend = await createBackend(location.search, { ...google, onStep: m => (log.active() ? log.active()!.step(m) : log.note(`google: ${m}`)) }, kv);
@@ -834,7 +834,7 @@ async function main(): Promise<void> {
       return;
     }
     status = e.status;
-    logSync(log, status, id => sourceLabel(id, viaNames()));
+    logSync(log, status);
     if (onSettingsPage()) renderSettings();
     renderBanner();
   });

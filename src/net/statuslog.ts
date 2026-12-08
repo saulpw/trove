@@ -1,7 +1,7 @@
 import type { KV } from './own';
 
-/** One line of the status log: `ms` is how long its step took, set once the next step starts. */
-export interface LogEntry { t: number; msg: string; ms?: number; error?: boolean }
+/** One line of the status log: `ms` is how long its step took, set once the next step starts; `src` is the followed source it is about, named when shown. */
+export interface LogEntry { t: number; msg: string; ms?: number; error?: boolean; src?: string }
 
 export const LOG_KEY = 'trove-net-log';
 const MAX = 300;
@@ -77,8 +77,8 @@ export class StatusLog {
   }
 
   /** A one-off line, outside any task. */
-  note(msg: string, error = false): void {
-    this.add({ t: this.now(), msg, ...(error ? { error } : {}) });
+  note(msg: string, error = false, src?: string): void {
+    this.add({ t: this.now(), msg, ...(error ? { error } : {}), ...(src ? { src } : {}) });
   }
 
   add(e: LogEntry): LogEntry {

@@ -312,6 +312,11 @@ def check(run):
     expect(alice.locator(".source-name")).to_have_text("alice")
     expect(alice).not_to_contain_text("fake-alice-folder")
     assert run.own("o.names().get('drive:fake-alice-folder')") == "alice"
+    pg.click("#progress")
+    expect(pg.locator("#status-list")).to_contain_text("alice: downloaded 1 file")
+    expect(pg.locator("#status-list")).not_to_contain_text("fake-alice-folder")
+    pg.click("#status-close")
+    assert " · " not in pg.inner_text("#progress-label"), "no age on the bar"
     pg.click('h1 a[data-nav=""]')
     expect(run.card(nethack)).to_contain_text("via alice, fake-bob-folder")
 
