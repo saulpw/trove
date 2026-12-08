@@ -7,13 +7,14 @@ import { Cache, deleteStore, idbStore, memoryStore } from './backend/cache';
 import { DEMO_FOLLOWS, DEMO_STORAGE_KEY, reloadDemo, type FakeBackend } from './backend/fake';
 import { createBackend, isFake, loginLine, loginNextcloud, RoutedBackend, useGoogle } from './backend/index';
 import { ncServer } from './backend/nextcloud';
+import { PlainUrlBackend } from './backend/plainurl';
 import { BUDGET_KEY } from './backend/rate';
 import { BackendError, type Backend } from './backend/types';
 import { backupNow, connectArchive, initArchive, viewLinks } from './archive-ui';
 import { fold, type Folded } from './core/fold';
 import { PROFILE_FIELDS, type LinkRec, type SaveRec } from './core/records';
 import { formatFollow, parseFollow, sourceId, type FollowTarget } from './core/share';
-import { pinnedSite } from './pinned';
+import { earlyFetch, pinnedSite } from './pinned';
 import { initAliasPanel } from './alias-panel';
 import { renderNetCards } from './cards';
 import { FOLLOWS_KEY, handOver, LocalFollows, NAMES_KEY, withVocab, type Follows } from './follows';
@@ -42,6 +43,7 @@ const kv = storage(location.search);
 const log = new StatusLog(kv);
 const fake = isFake(location.search);
 const pinned = fake ? null : pinnedSite(location.origin);
+const pinnedFetch = pinned && earlyFetch(pinned.url);
 let backend: Backend;
 let engine: SyncEngine;
 const local = new LocalFollows(kv);
@@ -147,8 +149,7 @@ function say(msg: string): void {
 }
 
 function needOwn(what: string): OwnTrove | null {
-  if (pinned) say(`Save a link to ${new URL(pinned.home).hostname} to ${what}.`);
-  else if (!own) say(`Login to ${what}.`);
+  if (!own) say(`Login to ${what}.`);
   return own;
 }
 
@@ -195,10 +196,6 @@ function vote(el: HTMLElement, dir: 1 | -1): void {
 
 function save(el: HTMLElement): void {
   const l = shown.find(x => x.url === el.closest<HTMLElement>('.link')!.dataset.url);
-  if (pinned) {
-    if (l) window.open(`${pinned.home}/_submit?${new URLSearchParams({ url: l.url, title: l.title ?? '', tags: l.tags ?? '', notes: l.notes ?? '' })}`, 'trove-submit', 'popup,width=420,height=240');
-    return;
-  }
   const o = needOwn('save links');
   if (!o) return;
   const f = l && saveFields(l);
@@ -847,8 +844,9 @@ async function main(): Promise<void> {
   initStatusUi(log, () => renderStatus(log, progress(status)), id => sourceLabel(id, viaNames()));
   if (pinned) wirePinned(pinned.home);
   const google = rememberedUser(kv);
-  backend = await createBackend(location.search, { ...google, onStep: m => (log.active() ? log.active()!.step(m) : log.note(`google: ${m}`)) }, kv);
-  if (backend.owner && !pinned) backend.warm?.();
+  backend = pinnedFetch ? new PlainUrlBackend(pinnedFetch)
+    : await createBackend(location.search, { ...google, onStep: m => (log.active() ? log.active()!.step(m) : log.note(`google: ${m}`)) }, kv);
+  if (backend.owner) backend.warm?.();
   const store = await idbStore(fake ? FAKE_DB : undefined).catch(() => memoryStore());
   ownOpts = {
     storage: kv,

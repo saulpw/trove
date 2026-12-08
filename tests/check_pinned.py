@@ -3,7 +3,7 @@
 
 saul.goodlinks.localhost stands in for it: Chromium resolves *.localhost to
 the test server and treats it as a secure context (crypto.subtle needs one).  The subdomain shows only its
-linkset, read-only, with no login; a card's save opens the home site's /_submit.
+linkset, read-only, with no login and no save buttons.
 
 usage: check_pinned.py BUILD_DIR
 """
@@ -44,13 +44,7 @@ def main():
             assert page.title() == "saul.goodlinks", page.title()
 
             first = page.locator(".link").first
-            url = first.get_attribute("data-url")
-            with page.expect_popup() as pop:
-                first.locator("[data-act=save]").click()
-            submit = pop.value.url
-            assert submit.startswith(f"http://goodlinks.localhost:{port}/_submit?url="), submit
-            assert url in __import__("urllib.parse").parse.unquote(submit), submit
-
+            assert page.locator("[data-act=save]").count() == 0
             tag = (first.get_attribute("data-tags") or "").split(" ")[0]
             if tag:
                 page.goto(f"http://saul.goodlinks.localhost:{port}/{tag}")

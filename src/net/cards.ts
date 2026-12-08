@@ -8,7 +8,7 @@ export interface CardOptions {
   /** the owner's votes on a URL for the active tags */
   votes(url: string): Vote[];
   signedIn: boolean;
-  /** a pinned subdomain: no votes or edits here, save only */
+  /** a pinned subdomain: read-only, no votes, edits or saves */
   pinned?: boolean;
 }
 
@@ -36,7 +36,7 @@ export function renderNetCards(links: readonly NetLink[], o: CardOptions): strin
     const score = l.score ?? 0;
     const meta = [domain, formatDate(l.added)];
     if (l.via) meta.push(`via ${l.via}`);
-    const save = o.pinned || (o.signedIn && !l.mine) ? act('save', 'save', 'Save to your trove') : '';
+    const save = o.signedIn && !l.mine && !o.pinned ? act('save', 'save', 'Save to your trove') : '';
     const own = o.signedIn && l.mine && !o.pinned
       ? `<div class="card-actions">${act('edit', '✏️', 'Edit', 'card-edit-btn')}${act('delete', '🗑️', 'Delete from your trove', 'card-delete-btn')}</div>` : '';
     return `
