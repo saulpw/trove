@@ -209,6 +209,13 @@ deploy-links` publishes it.  It needs the follow link from the settings page
 (the full URL, with the key when the folder is encrypted) in
 `.meta/secrets/drive-follow-link`.
 
+`scripts/drive_links_loop.sh` runs `make drive-links` every 10 minutes (one
+per cbox, started by `.meta/cbox-init.sh`).  It downloads only when the
+folder's listing changed since the last run, so it stays inside the Drive
+download budget shared with the browser on the same network, and it logs
+commits and errors to `~/.cache/trove/drive-links.log`.  It commits locally;
+`make deploy-links` still publishes.
+
 ### Nextcloud
 
 The site needs no setup for Nextcloud: owners and followers talk to the

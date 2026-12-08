@@ -54,7 +54,7 @@ VOCAB_OUT ?= ${BUILDDIR}/vocab/trove.jsonl.gz
 DRIVE_FOLLOW ?= .meta/secrets/drive-follow-link
 
 drive-links: pull-links
-	npx esbuild scripts/drive_links.ts --bundle --platform=node --format=cjs --log-level=warning | node - ${DRIVE_FOLLOW} .meta/secrets/google-api-key .links/trove-log.jsonl
+	npx esbuild scripts/drive_links.ts --bundle --platform=node --format=cjs --log-level=warning | node - ${DRIVE_FOLLOW} .meta/secrets/google-api-key .links/trove-log.jsonl ${DRIVE_STATE}
 	${MAKE} push-links MSG="Links from Drive"
 
 vocab:

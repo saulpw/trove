@@ -26,7 +26,8 @@ test('new live links and saves become add lines; logged, deleted, and vote-only 
   const reader = new DriveBackend({ config: async () => ({ driveKey: KEY, googleClientId: '' }), fetch: fakeDriveFetch(d) });
   const log = `${JSON.stringify({ op: 'delete', url: `${kept.url}?utm_source=x` })}\n`;
 
-  const { lines, live } = await driveLogLines(reader, { kind: 'drive', folderId: FOLDER, key: await exportKey(key) }, log, 'saul');
+  const target = { kind: 'drive', folderId: FOLDER, key: await exportKey(key) } as const;
+  const { lines, live } = await driveLogLines(reader, target, await reader.listSource(target), log, 'saul');
 
   assert.equal(live, 3);
   assert.deepEqual(lines.map(l => JSON.parse(l).url), [records[2], records[1]].map(r => (r as { url: string }).url));
