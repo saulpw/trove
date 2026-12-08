@@ -13,5 +13,5 @@ while true; do
     fi
     [ -z "$o" ] || printf '%s %s\n' "$(date -Is)" "$o" >> "$s/drive-links.log"
   fi
-  sleep 600
+  sleep 600 9>&-
 done
