@@ -575,7 +575,7 @@ async function loadLinks(): Promise<void> {
   const container = document.getElementById('links')!;
 
   try {
-    const response = await fetch('/trove.jsonl');
+    const response = await fetch('https://raw.githubusercontent.com/saulpw/trove/links/trove.jsonl');
     const text = await response.text();
     allLinks = text.trim().split('\n').filter(line => line).map(line => {
       const link: Link = JSON.parse(line);
@@ -687,7 +687,7 @@ declare const window: Window & {
 // Load tag descriptions from tags.jsonl
 async function loadTagDescriptions(): Promise<void> {
   try {
-    const resp = await fetch('/tags.jsonl');
+    const resp = await fetch('https://raw.githubusercontent.com/saulpw/trove/links/tags.jsonl');
     if (!resp.ok) return;
     const text = await resp.text();
     const names: string[] = [];

@@ -141,7 +141,7 @@ declare var __TROVE_PASS__: string;
   // Tag autocomplete
   let allTags: string[] = [];
 
-  fetch(origin + '/tags.jsonl').then(r => r.ok ? r.text() : '').then(text => {
+  fetch('https://raw.githubusercontent.com/saulpw/trove/links/tags.jsonl').then(r => r.ok ? r.text() : '').then(text => {
     const tags: string[] = [];
     for (const line of text.trim().split(/\r?\n/)) {
       if (!line) continue;
