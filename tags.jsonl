@@ -1,0 +1,378 @@
+{"tag": "!adam"}
+{"tag": "!aditya"}
+{"tag": "!judd"}
+{"tag": "!kc"}
+{"tag": "!kelly"}
+{"tag": "!saul"}
+{"tag": "$kristine"}
+{"tag": "$ryan"}
+{"tag": "$saul", "description": "saul wants this / about saul"}
+{"tag": "+saul"}
+{"tag": "100rabbits"}
+{"tag": "80s"}
+{"tag": "@kitchen"}
+{"tag": "@whoops"}
+{"tag": "CityNerd"}
+{"tag": "Kentucky"}
+{"tag": "Lexington"}
+{"tag": "Urbanism"}
+{"tag": "^kasey"}
+{"tag": "accessibility"}
+{"tag": "adventure", "description": "adventure game genre"}
+{"tag": "age"}
+{"tag": "agent"}
+{"tag": "ai", "description": "artificial intelligence"}
+{"tag": "alt", "description": "alternative, counterculture"}
+{"tag": "anja"}
+{"tag": "apl"}
+{"tag": "app", "description": "applications"}
+{"tag": "array"}
+{"tag": "art"}
+{"tag": "article"}
+{"tag": "asic"}
+{"tag": "asm"}
+{"tag": "audio"}
+{"tag": "auth"}
+{"tag": "author"}
+{"tag": "awesome"}
+{"tag": "basketball", "description": "basketball"}
+{"tag": "benzo"}
+{"tag": "bg"}
+{"tag": "bio"}
+{"tag": "blog"}
+{"tag": "board", "description": "board games (with /game or /games)"}
+{"tag": "book"}
+{"tag": "books"}
+{"tag": "boots"}
+{"tag": "buddhism"}
+{"tag": "build"}
+{"tag": "c"}
+{"tag": "caffeine"}
+{"tag": "card"}
+{"tag": "cards"}
+{"tag": "cats", "description": "cats"}
+{"tag": "census"}
+{"tag": "chat", "description": "chat protocols, messaging"}
+{"tag": "cia"}
+{"tag": "citynerd"}
+{"tag": "classic", "description": "classic, canonical"}
+{"tag": "clever"}
+{"tag": "cli", "description": "command line tools"}
+{"tag": "client"}
+{"tag": "clip"}
+{"tag": "clothes"}
+{"tag": "co2"}
+{"tag": "code"}
+{"tag": "comic", "description": "comics, webcomics"}
+{"tag": "community"}
+{"tag": "computer", "description": "a literal computer (hardware)"}
+{"tag": "computers", "description": "the field of computing"}
+{"tag": "concat"}
+{"tag": "consciousness"}
+{"tag": "container"}
+{"tag": "converter"}
+{"tag": "cool"}
+{"tag": "coop", "description": "co-op multiplayer"}
+{"tag": "corp"}
+{"tag": "coup"}
+{"tag": "crossword"}
+{"tag": "crosswords"}
+{"tag": "css"}
+{"tag": "csv", "description": "CSV format"}
+{"tag": "cute"}
+{"tag": "daily"}
+{"tag": "dance"}
+{"tag": "dark"}
+{"tag": "data", "description": "data, datasets, data tools"}
+{"tag": "databases", "description": "database tech"}
+{"tag": "dataset", "description": "a specific dataset"}
+{"tag": "datasets"}
+{"tag": "dataviz"}
+{"tag": "deck"}
+{"tag": "deckbuilding"}
+{"tag": "decode"}
+{"tag": "decomp"}
+{"tag": "delusion"}
+{"tag": "derp"}
+{"tag": "descript"}
+{"tag": "design", "description": "design, graphic design"}
+{"tag": "dev", "description": "software development"}
+{"tag": "device"}
+{"tag": "diagram"}
+{"tag": "directory"}
+{"tag": "disability"}
+{"tag": "disco"}
+{"tag": "distance"}
+{"tag": "dles"}
+{"tag": "dns", "description": "DNS"}
+{"tag": "dod"}
+{"tag": "domain", "description": "domain names"}
+{"tag": "doomer"}
+{"tag": "dopamine"}
+{"tag": "driving"}
+{"tag": "drugs"}
+{"tag": "ea"}
+{"tag": "ear"}
+{"tag": "eco"}
+{"tag": "econ"}
+{"tag": "economics"}
+{"tag": "editing"}
+{"tag": "edu", "description": "educational"}
+{"tag": "embedded", "description": "embedded systems, microcontrollers"}
+{"tag": "energy", "description": "energy, power"}
+{"tag": "engineering"}
+{"tag": "english"}
+{"tag": "ereader"}
+{"tag": "erotic"}
+{"tag": "escape"}
+{"tag": "essay", "description": "a specific essay or article"}
+{"tag": "ethics"}
+{"tag": "etiquette"}
+{"tag": "explainer"}
+{"tag": "extension"}
+{"tag": "fanfic"}
+{"tag": "fashion"}
+{"tag": "feminism", "description": "feminism, gender"}
+{"tag": "femme"}
+{"tag": "fiction", "description": "fiction, stories"}
+{"tag": "finance"}
+{"tag": "fl"}
+{"tag": "font"}
+{"tag": "fonts"}
+{"tag": "forestry"}
+{"tag": "forth"}
+{"tag": "fps", "description": "first person shooter genre"}
+{"tag": "free", "description": "free (as in beer)"}
+{"tag": "funny", "description": "funny or humorous"}
+{"tag": "fx"}
+{"tag": "game", "description": "a specific game"}
+{"tag": "gamedesign"}
+{"tag": "gamedev"}
+{"tag": "games", "description": "game platforms, studios, industry"}
+{"tag": "gear"}
+{"tag": "genre"}
+{"tag": "genx"}
+{"tag": "geo"}
+{"tag": "gift"}
+{"tag": "go"}
+{"tag": "got"}
+{"tag": "gothic"}
+{"tag": "gov"}
+{"tag": "grrl"}
+{"tag": "gui", "description": "graphical UI"}
+{"tag": "hack"}
+{"tag": "hacker"}
+{"tag": "hard"}
+{"tag": "hbo"}
+{"tag": "health"}
+{"tag": "hidden"}
+{"tag": "history", "description": "historical"}
+{"tag": "hn"}
+{"tag": "housing"}
+{"tag": "huh"}
+{"tag": "human", "description": "the human condition"}
+{"tag": "ideas", "description": "big ideas, philosophy"}
+{"tag": "illness"}
+{"tag": "indie", "description": "indie/independent"}
+{"tag": "internet", "description": "internet culture/infra"}
+{"tag": "jewelry"}
+{"tag": "journalism"}
+{"tag": "jp"}
+{"tag": "js"}
+{"tag": "jupyter"}
+{"tag": "kanji"}
+{"tag": "kentucky"}
+{"tag": "key-peele"}
+{"tag": "keyboard"}
+{"tag": "kids"}
+{"tag": "lang", "description": "programming languages"}
+{"tag": "laptop"}
+{"tag": "law"}
+{"tag": "lib"}
+{"tag": "licorice"}
+{"tag": "life"}
+{"tag": "linguistics"}
+{"tag": "linux"}
+{"tag": "llm", "description": "large language models"}
+{"tag": "local"}
+{"tag": "localghost", "description": "from localghost's list"}
+{"tag": "lofi", "description": "lo-fi computing, small web"}
+{"tag": "mag", "description": "magazine, zine"}
+{"tag": "mag3"}
+{"tag": "mag4"}
+{"tag": "mag5"}
+{"tag": "mag6"}
+{"tag": "mag7"}
+{"tag": "mag8"}
+{"tag": "mag9"}
+{"tag": "maghousing"}
+{"tag": "magworld"}
+{"tag": "marketing"}
+{"tag": "mars"}
+{"tag": "math"}
+{"tag": "matrix"}
+{"tag": "mech"}
+{"tag": "media"}
+{"tag": "medical"}
+{"tag": "meditation"}
+{"tag": "mental"}
+{"tag": "metroidvanias"}
+{"tag": "mewanty"}
+{"tag": "min"}
+{"tag": "mobile"}
+{"tag": "modular"}
+{"tag": "money"}
+{"tag": "movies"}
+{"tag": "mp3"}
+{"tag": "museum"}
+{"tag": "music", "description": "music, audio"}
+{"tag": "musical"}
+{"tag": "news", "description": "news, journalism"}
+{"tag": "nonfiction"}
+{"tag": "notes"}
+{"tag": "nsfw", "description": "not safe for work"}
+{"tag": "nukes"}
+{"tag": "open"}
+{"tag": "opinion"}
+{"tag": "optimization"}
+{"tag": "original"}
+{"tag": "os"}
+{"tag": "osdev"}
+{"tag": "oss", "description": "open source"}
+{"tag": "ost"}
+{"tag": "paper"}
+{"tag": "parquet"}
+{"tag": "parts"}
+{"tag": "payments"}
+{"tag": "pc"}
+{"tag": "pdx"}
+{"tag": "perception"}
+{"tag": "person", "description": "a specific individual"}
+{"tag": "personal"}
+{"tag": "petition"}
+{"tag": "phone"}
+{"tag": "physical"}
+{"tag": "physics"}
+{"tag": "piano"}
+{"tag": "pics"}
+{"tag": "pipelines"}
+{"tag": "pirating"}
+{"tag": "pixelart"}
+{"tag": "platformers"}
+{"tag": "podcast"}
+{"tag": "poem"}
+{"tag": "polisci"}
+{"tag": "politics", "description": "politics"}
+{"tag": "poly"}
+{"tag": "poop"}
+{"tag": "pop"}
+{"tag": "population", "description": "demographics, population"}
+{"tag": "prep"}
+{"tag": "prepper"}
+{"tag": "print"}
+{"tag": "privacy"}
+{"tag": "product"}
+{"tag": "profound"}
+{"tag": "programming", "description": "dev"}
+{"tag": "progress"}
+{"tag": "prox"}
+{"tag": "psa"}
+{"tag": "psych"}
+{"tag": "puzzle", "description": "a specific puzzle"}
+{"tag": "puzzles", "description": "puzzle collections, sites"}
+{"tag": "python", "description": "python language"}
+{"tag": "racing"}
+{"tag": "ram"}
+{"tag": "reasonable"}
+{"tag": "rec", "description": "recommended"}
+{"tag": "recurse"}
+{"tag": "ref"}
+{"tag": "reference"}
+{"tag": "resistance"}
+{"tag": "retro", "description": "retro computing, vintage"}
+{"tag": "robot"}
+{"tag": "rock"}
+{"tag": "roguelikes", "description": "roguelike genre"}
+{"tag": "roguelites", "description": "roguelite genre"}
+{"tag": "room"}
+{"tag": "rpgs", "description": "RPG genre"}
+{"tag": "rust"}
+{"tag": "ryan"}
+{"tag": "satire"}
+{"tag": "schumer"}
+{"tag": "science"}
+{"tag": "scifi"}
+{"tag": "scraping"}
+{"tag": "search"}
+{"tag": "seattle", "description": "seattle area"}
+{"tag": "security"}
+{"tag": "self"}
+{"tag": "services", "description": "hosted services"}
+{"tag": "shell"}
+{"tag": "shoes"}
+{"tag": "shop"}
+{"tag": "short", "description": "short form content"}
+{"tag": "sim"}
+{"tag": "sliderule"}
+{"tag": "slop"}
+{"tag": "society", "description": "society, culture"}
+{"tag": "software", "description": "software products and tools"}
+{"tag": "sound"}
+{"tag": "space"}
+{"tag": "sports"}
+{"tag": "spreadsheet"}
+{"tag": "sql"}
+{"tag": "strategy"}
+{"tag": "stream"}
+{"tag": "svg"}
+{"tag": "swdev", "description": "dev"}
+{"tag": "synth"}
+{"tag": "systems"}
+{"tag": "tables"}
+{"tag": "tech"}
+{"tag": "terminal", "description": "terminals, emulators, specs"}
+{"tag": "test"}
+{"tag": "text", "description": "text formats, plain text"}
+{"tag": "textart", "description": "ASCII/text art"}
+{"tag": "textbooks"}
+{"tag": "time"}
+{"tag": "tools"}
+{"tag": "toplay", "description": "on the to-play list"}
+{"tag": "torah"}
+{"tag": "trailer"}
+{"tag": "transcribe"}
+{"tag": "transit"}
+{"tag": "transpo"}
+{"tag": "ttrpg"}
+{"tag": "tui", "description": "terminal UI"}
+{"tag": "ui"}
+{"tag": "uk"}
+{"tag": "unforgettable", "description": "unforgettable"}
+{"tag": "unicode"}
+{"tag": "us"}
+{"tag": "vcs"}
+{"tag": "vegan"}
+{"tag": "venn"}
+{"tag": "vibe"}
+{"tag": "video", "description": "a specific video"}
+{"tag": "videos"}
+{"tag": "voting"}
+{"tag": "war"}
+{"tag": "warez"}
+{"tag": "water"}
+{"tag": "wealth"}
+{"tag": "web", "description": "web tech, websites"}
+{"tag": "wisdom"}
+{"tag": "wm"}
+{"tag": "wombat"}
+{"tag": "women"}
+{"tag": "woodwork"}
+{"tag": "word", "description": "word games"}
+{"tag": "work"}
+{"tag": "wow"}
+{"tag": "wrong"}
+{"tag": "wwii"}
+{"tag": "xkcd"}
+{"tag": "xmas"}
+{"tag": "xmpp"}
+{"tag": "xp"}
