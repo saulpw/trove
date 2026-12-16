@@ -18,6 +18,8 @@ from playwright.sync_api import sync_playwright
 sys.path.insert(0, os.path.dirname(__file__))
 from check_net_ui import serve  # noqa: E402
 
+PINNED_URL = "https://raw.githubusercontent.com/saulpw/trove/links/trove.jsonl"
+
 
 def main():
     root = sys.argv[1]
@@ -30,6 +32,8 @@ def main():
             page = browser.pages[0] if browser.pages else browser.new_page()
             page.on("console", lambda m: problems.append(f"{m.text} at {m.location.get('url')}") if m.type == "error" or "Content Security Policy" in m.text else None)
             page.on("pageerror", lambda e: problems.append(str(e)))
+            # the linkset comes from GitHub; serve the built copy in its place
+            browser.route(PINNED_URL, lambda r: r.fulfill(path=os.path.join(root, "trove.jsonl"), headers={"access-control-allow-origin": "*", "content-type": "text/plain; charset=utf-8"}))
             page.goto(f"http://saul.goodlinks.localhost:{port}/")
             page.wait_for_selector(".link", timeout=15000)
             cards = page.locator(".link").count()

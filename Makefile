@@ -1,6 +1,6 @@
 BUILDDIR := _build
 
-.PHONY: setup setup-worktrees serve add build typecheck test test-js test-csp test-net-ui test-real-drive test-real-nextcloud dedup compact compact-fast extract-inbox import process-issues process-local fill-titles add-user remove-user list-users web-extract web-import pull-links push-links deploy-links tags create-build-hook normalize-tags autotag rewrite-amazon probe-fixture probe-run trove-index vocab drive-links extension test-extension extension-release extension-firefox-sign extension-chrome-zip extension-art
+.PHONY: links-derived setup setup-worktrees serve add build typecheck test test-js test-csp test-net-ui test-real-drive test-real-nextcloud dedup compact compact-fast extract-inbox import process-issues process-local fill-titles add-user remove-user list-users web-extract web-import pull-links push-links deploy-links tags normalize-tags autotag rewrite-amazon probe-fixture probe-run trove-index vocab drive-links extension test-extension extension-release extension-firefox-sign extension-chrome-zip extension-art
 
 COUNT ?= 1
 
@@ -30,8 +30,13 @@ pull-links:
 	@test -d .links || git worktree add .links links
 	@cd .links && git pull --ff-only origin links 2>/dev/null || true
 
+# trove.jsonl and tags.jsonl made from the log, committed beside it: the sites read them from raw.githubusercontent.com
+links-derived:
+	@python3 scripts/dedup_trove.py .links/trove-log.jsonl .links/trove.jsonl > /dev/null
+	@python3 scripts/generate_tags.py > .links/tags.jsonl
+
 # Commit changes in .links worktree
-push-links:
+push-links: links-derived
 	@cd .links && git add -A && \
 	if git diff --cached --quiet; then \
 		echo "No changes to commit"; \
@@ -40,10 +45,9 @@ push-links:
 	fi
 
 deploy-links:
-	@cd .links && git pull --rebase origin links && git push origin links
-	@SITE_ID=$$(netlify api listSites --data '{"filter":"all"}' | jq -r '.[] | select(.ssl_url == "https://trove.saul.pw") | .id') && \
-	test -n "$$SITE_ID" && \
-	netlify api createSiteBuild --data "{\"site_id\": \"$$SITE_ID\"}" | jq -r '"Netlify build started: deploy " + .deploy_id'
+	@cd .links && git pull --rebase -X theirs origin links
+	@${MAKE} --no-print-directory push-links MSG="Regenerate trove.jsonl and tags.jsonl"
+	@cd .links && git push origin links
 
 tags: pull-links
 	mkdir -p ${BUILDDIR}
@@ -206,13 +210,6 @@ import-url:
 # Import links from a reviewed PSV file into trove-log.jsonl
 import-psv:
 	python3 scripts/import_web_links.py import ${PSV}
-
-# Create a Netlify build hook and save it as a GitHub Actions secret
-create-build-hook:
-	@SITE_ID=$$(netlify status --json | jq -r '.siteData.id') && \
-	HOOK_URL=$$(netlify api createSiteBuildHook --data "{\"site_id\": \"$$SITE_ID\", \"body\": {\"title\": \"links-updated\", \"branch\": \"main\"}}" | jq -r '.url') && \
-	gh secret set NETLIFY_BUILD_HOOK --body "$$HOOK_URL" && \
-	echo "Build hook created and saved as GitHub secret"
 
 # Normalize tags according to TAGS.md conventions
 normalize-tags:

@@ -43,5 +43,3 @@ jobs:
           make push-links MSG="Add links from issue submissions"
           cd .links && git push origin links
 
-      - name: Trigger production rebuild
-        run: curl -sS -X POST ${{ secrets.NETLIFY_BUILD_HOOK }}

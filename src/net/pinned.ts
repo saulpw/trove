@@ -1,7 +1,7 @@
 import type { FollowTarget } from './core/share';
 
-/** `<name>.goodlinks.pw` -> the linkset it shows, a path on the same site. */
-export const PINNED: Readonly<Record<string, string>> = { saul: '/trove.jsonl' };
+/** `<name>.goodlinks.pw` -> the linkset it shows: a URL, or a path on the same site.  Saul's comes straight from the links branch, so it needs no rebuild. */
+export const PINNED: Readonly<Record<string, string>> = { saul: 'https://raw.githubusercontent.com/saulpw/trove/links/trove.jsonl' };
 
 export interface Pinned { url: string; target: FollowTarget; home: string }
 
@@ -11,7 +11,7 @@ export function pinnedSite(origin: string): Pinned | null {
   const [name, ...rest] = u.hostname.split('.');
   const path = rest.length >= 2 && Object.prototype.hasOwnProperty.call(PINNED, name) ? PINNED[name] : undefined;
   if (!path) return null;
-  const url = `${u.origin}${path}`;
+  const url = new URL(path, u.origin).href;
   return { url, target: { kind: 'url', url }, home: `${u.protocol}//${rest.join('.')}${u.port ? `:${u.port}` : ''}` };
 }
 

@@ -214,8 +214,8 @@ per cbox, started by `.meta/cbox-init.sh`).  It downloads only when the
 folder's listing changed since the last run, so it stays inside the Drive
 download budget shared with the browser on the same network, and it logs
 commits, deploys and errors to `~/.cache/trove/drive-links.log`.  Whenever the
-local `links` branch is ahead of GitHub, it runs `make deploy-links` (push and
-Netlify build), so a deploy that failed is retried next round.
+local `links` branch is ahead of GitHub, it runs `make deploy-links`, so a
+push that failed is retried next round.
 
 ### Nextcloud
 
@@ -247,11 +247,21 @@ untagged links, then `make push-links` and `make deploy-links`.
 
 ### Netlify Deployment
 
-The site auto-deploys from the main branch.  Pushes to the `links` branch do not
-trigger a build: the issue-processing GitHub Action calls the `NETLIFY_BUILD_HOOK`
-secret itself, and manual edits to `.links/trove-log.jsonl` go live with
-`make push-links MSG="..."` followed by `make deploy-links`, which pushes the
-`links` branch and starts a Netlify build (needs a logged-in `netlify` CLI and `jq`).
+The site auto-deploys from the main branch.  Link data needs no build: `make
+push-links` writes `trove.jsonl` (deduplicated links) and `tags.jsonl` from
+`trove-log.jsonl` into the `links` branch beside it, and trove.saul.pw and
+saul.goodlinks.pw fetch them from
+`https://raw.githubusercontent.com/saulpw/trove/links/`, which GitHub caches for
+5 minutes.  So a link goes live when the `links` branch is pushed: the
+issue-processing GitHub Action pushes after `make push-links`, and manual edits to
+`.links/trove-log.jsonl` go live with `make push-links MSG="..."` followed by
+`make deploy-links`.  `deploy-links` rebases onto GitHub's `links`, keeping the
+local side of the generated files on a conflict, then regenerates and commits them
+before pushing.
+
+trove.saul.pw is its own Netlify site (`trovepw`), built from the `classic`
+branch: the GitHub-era site as of `580e31c`, reading its data from GitHub.
+goodlinks.pw (`goodlinks-pw`) builds from `main`.
 
 Environment variables:
 - `TROVE_USERS` - Comma-separated `username:password` pairs for auth

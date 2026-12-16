@@ -1,5 +1,12 @@
 # CHANGELOG
 
+## 2026-12-16
+
+- New links go live without a site rebuild.  Adding to the links branch now also commits the deduplicated `trove.jsonl` and `tags.jsonl` there, and saul.goodlinks.pw reads `trove.jsonl` straight from GitHub (cached up to 5 minutes).  `make deploy-links` and the issue-processing Action just push; neither starts a Netlify build.
+- trove.saul.pw goes back to the GitHub-era site, on its own `classic` branch, also reading its links from GitHub.
+
+---
+
 ## 2026-12-07
 
 - `make drive-links` copies new links from Saul's goodlinks Drive trove into the links branch, so trove.saul.pw keeps every link.  In the cbox it runs every 10 minutes and downloads only when the Drive folder changed, and deploys trove.saul.pw when it added links.
